@@ -5,10 +5,10 @@ rado.py — Modular zero-dependency Python middleman for interfacing to OpenAI A
 Core responsibilities:
   - Serves index.html, styles.css, client_*.js, and sibling static assets
   - Streaming reverse proxy for /v1/* -> llama-server (preserves SSE streaming)
-  - Dispatches /api/* routes to autonomous proxy tool modules (proxy_tools_*.py)
+  - Dispatches /api/* routes to autonomous tool modules in tools/
 
 Usage:
-  python3 middleman.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./workspace
+  python3 rado.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./workspace
 """
 
 import argparse
@@ -21,15 +21,15 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import proxy_tools_files
-import proxy_tools_web
+from tools import files as tool_files
+from tools import web as tool_web
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 CONFIG = {
     "llama_url": "http://127.0.0.1:9931",
     "workspace": (SCRIPT_DIR / "workspace").resolve(),
-    "static_dir": SCRIPT_DIR,
+    "static_dir": SCRIPT_DIR / "public",
     "allow_private_web": False,
     "max_upload_bytes": 50 * 1024 * 1024,
     "max_web_bytes": 2 * 1024 * 1024,
@@ -38,8 +38,8 @@ CONFIG = {
 
 # Register autonomous proxy tool collections here
 TOOL_MODULES = [
-    proxy_tools_files,
-    proxy_tools_web,
+    tool_files,
+    tool_web,
 ]
 
 
@@ -113,7 +113,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
             for mod in TOOL_MODULES:
                 if hasattr(mod, "handle_get") and mod.handle_get(self, path, parsed.query, CONFIG):
                     return
-        except proxy_tools_files.JailError as exc:
+        except tool_files.JailError as exc:
             return self.send_json(403, {"error": str(exc)})
         except Exception as exc:
             return self.send_json(400, {"error": str(exc)})
@@ -132,7 +132,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
                 if hasattr(mod, "handle_post") and mod.handle_post(self, path, parsed.query, CONFIG):
                     return
             return self.send_json(404, {"error": f"Unknown endpoint: {path}"})
-        except proxy_tools_files.JailError as exc:
+        except tool_files.JailError as exc:
             return self.send_json(403, {"error": str(exc)})
         except FileNotFoundError as exc:
             return self.send_json(404, {"error": str(exc)})
@@ -223,7 +223,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
             return self.send_json(403, {"error": "Forbidden"})
 
         # Never serve Python source files or workspace contents via static handler
-        if target.suffix == ".py" or target.name.startswith("."):
+        if target.suffix == ".py" or any(part.startswith(".") for part in target.relative_to(static_root).parts):
             return self.send_json(403, {"error": "Forbidden"})
         if not target.exists() or not target.is_file():
             return self.send_json(404, {"error": f"Not found: /{clean} (looked in {static_root})"})
@@ -231,7 +231,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         data = target.read_bytes()
         self.send_response(200)
         self.send_cors_headers(allow_any=True)
-        self.send_header("Content-Type", proxy_tools_files.guess_mime(target.name))
+        self.send_header("Content-Type", tool_files.guess_mime(target.name))
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -244,7 +244,7 @@ def main():
     parser.add_argument("--port", type=int, default=8080, help="Bind port (default: 8080)")
     parser.add_argument("--llama-url", default="http://127.0.0.1:9931", help="Upstream llama-server URL")
     parser.add_argument("--workspace", default=str(SCRIPT_DIR / "workspace"), help="Jailed workspace directory")
-    parser.add_argument("--static-dir", default=str(SCRIPT_DIR), help="Directory containing index.html and static assets")
+    parser.add_argument("--static-dir", default=str(SCRIPT_DIR / "public"), help="Directory containing index.html and static assets")
     parser.add_argument("--allow-private-web", action="store_true", help="Allow web_fetch to access local/private IPs")
     args = parser.parse_args()
 
