@@ -35,6 +35,7 @@ Then open <http://127.0.0.1:8080> in a browser.
 | `--static-dir` | `public/` | Directory served for the web UI. |
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
 | `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
+| `--context-max-chars` | `92000` | Character cap for `/v1/chat/completions` payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables pruning. |
 
 ## API overview
 
@@ -67,6 +68,9 @@ All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does thi
 | Web response body | 2 MB |
 | Web request timeout | 15 s |
 | File read per call | 100,000 characters |
+| Chat payload budget (`/v1/chat/completions`) | 92,000 characters (`--context-max-chars`) |
+
+Before forwarding a chat request, RADo stubs out all but the two newest `tool` outputs, then drops the oldest messages in whole units (a `tool_calls` message together with its tool responses) until the payload fits the budget. The system prompt and the newest messages are kept. Each prune is logged to stderr.
 
 ## Extending
 

@@ -24,6 +24,7 @@ from pathlib import Path
 from tools import files as tool_files
 from tools import web as tool_web
 from tools import sysjournal as tool_sysjournal
+from tools import context_budget as tool_context_budget
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -36,6 +37,7 @@ CONFIG = {
     "max_web_bytes": 2 * 1024 * 1024,
     "web_timeout": 15,
     "journal_units": ["llama-server"],
+    "context_max_chars": 92_000,  # ~24-26K tokens; headroom in a 32K window
 }
 
 # Register autonomous proxy tool collections here
@@ -152,12 +154,34 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
     # -------------------------------------------------------------------------
     # STREAMING REVERSE PROXY TO LLAMA-SERVER (/v1/*)
     # -------------------------------------------------------------------------
+    def apply_context_budget(self, body: bytes) -> bytes:
+        """Prune an outgoing chat payload to CONFIG["context_max_chars"]; pass through if not chat JSON."""
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return body
+        if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
+            return body
+        if CONFIG["context_max_chars"] <= 0:
+            return body
+        original = payload["messages"]
+        pruned = tool_context_budget.enforce_context_budget(original, CONFIG["context_max_chars"])
+        if pruned != original:
+            sys.stderr.write(
+                f"[context-budget] pruned chat payload: {len(original)} -> {len(pruned)} messages "
+                f"(cap {CONFIG['context_max_chars']} chars)\n"
+            )
+        payload["messages"] = pruned
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
     def proxy_llama(self):
         upstream = urllib.parse.urlparse(CONFIG["llama_url"])
         conn_cls = http.client.HTTPSConnection if upstream.scheme == "https" else http.client.HTTPConnection
         port = upstream.port or (443 if upstream.scheme == "https" else 80)
 
         body = self.read_body() if self.command in ("POST", "PUT", "PATCH") else None
+        if body and self.command == "POST" and urllib.parse.urlparse(self.path).path == "/v1/chat/completions":
+            body = self.apply_context_budget(body)
         fwd_headers = {}
         for k, v in self.headers.items():
             if k.lower() in ("host", "connection", "content-length", "transfer-encoding", "accept-encoding"):
@@ -255,6 +279,7 @@ def main():
     parser.add_argument("--static-dir", default=str(SCRIPT_DIR / "public"), help="Directory containing index.html and static assets")
     parser.add_argument("--allow-private-web", action="store_true", help="Allow web_fetch to access local/private IPs")
     parser.add_argument("--journal-units", default="llama-server", help="Comma-separated systemd user units readable via /api/journal (default: llama-server)")
+    parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
     args = parser.parse_args()
 
     ws = Path(args.workspace).resolve()
@@ -265,6 +290,7 @@ def main():
     CONFIG["static_dir"] = Path(args.static_dir).resolve()
     CONFIG["allow_private_web"] = args.allow_private_web
     CONFIG["journal_units"] = [u.strip() for u in args.journal_units.split(",") if u.strip()]
+    CONFIG["context_max_chars"] = max(0, args.context_max_chars)
 
     server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)
     print(f"RADo running at http://{args.host}:{args.port}/")
@@ -272,6 +298,7 @@ def main():
     print(f"  Workspace  : {CONFIG['workspace']} (jailed)")
     print(f"  llama-srv  : {CONFIG['llama_url']}")
     print(f"  Journal    : {', '.join(CONFIG['journal_units'])}")
+    print(f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}")
     print(f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}")
     try:
         server.serve_forever()
