@@ -1,0 +1,12 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Runtime user workspace (default for --workspace is ~/.rado/workspace; README example uses ./.rado/workspace)
+.rado/
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
