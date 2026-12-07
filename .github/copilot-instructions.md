@@ -18,7 +18,7 @@ Import convention: `rado.py` imports tool modules as `from tools import files as
 python3 rado.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./.rado/workspace
 ```
 
-Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--llama-url`, `--workspace` (default `<script_dir>/.rado/workspace`, created at startup), `--static-dir` (default `public/`), `--allow-private-web` (disables the web SSRF guard; avoid except for local testing).
+Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--llama-url`, `--workspace` (default `~/.rado/workspace`, created at startup), `--static-dir` (default `public/`), `--allow-private-web` (disables the web SSRF guard; avoid except for local testing).
 
 ## Hard constraints
 

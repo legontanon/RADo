@@ -28,7 +28,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 CONFIG = {
     "llama_url": "http://127.0.0.1:9931",
-    "workspace": (SCRIPT_DIR / ".rado" / "workspace").resolve(),
+    "workspace": (Path.home() / ".rado" / "workspace").resolve(),
     "static_dir": SCRIPT_DIR / "public",
     "allow_private_web": False,
     "max_upload_bytes": 50 * 1024 * 1024,
@@ -243,7 +243,7 @@ def main():
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8080, help="Bind port (default: 8080)")
     parser.add_argument("--llama-url", default="http://127.0.0.1:9931", help="Upstream llama-server URL")
-    parser.add_argument("--workspace", default=str(SCRIPT_DIR / ".rado" / "workspace"), help="Jailed workspace directory")
+    parser.add_argument("--workspace", default=str(Path.home() / ".rado" / "workspace"), help="Jailed workspace directory")
     parser.add_argument("--static-dir", default=str(SCRIPT_DIR / "public"), help="Directory containing index.html and static assets")
     parser.add_argument("--allow-private-web", action="store_true", help="Allow web_fetch to access local/private IPs")
     args = parser.parse_args()
