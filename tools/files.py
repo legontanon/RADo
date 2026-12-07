@@ -26,7 +26,7 @@ def guess_mime(name: str) -> str:
     if low.endswith((".log", ".toml", ".yaml", ".yml", ".ini", ".env")):
         return "text/plain; charset=utf-8"
     mime, _ = mimetypes.guess_type(name)
-    return mime or "application/octet-stream"
+    return mime or "text/plain; charset=utf-8"
 
 
 def resolve_jailed_path(workspace: Path, rel_path: str, *, allow_dir: bool = False) -> Path:
