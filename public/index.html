@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Qwen4 Local RAD Agent</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header>
+    <div class="header-left">
+        <span class="brand">Qwen4 Local Agent</span>
+        <span id="ctx-meter" class="ctx-pill" title="Estimated session context usage (click to compact)">ctx ~0 / 32k</span>
+    </div>
+    <div class="header-right">
+        <button id="btn-new-chat">+ New Chat</button>
+        <button id="btn-upload">Upload</button>
+        <button id="btn-stage">Stage</button>
+        <button id="btn-compact" title="Strip bulky old file/tool payloads from chat history">Compact</button>
+        <button id="btn-clear-chat" class="danger">Clear Chat</button>
+        <button id="btn-settings">Storage &amp; Settings</button>
+        <button id="btn-explorer" class="active-toggle">Explorer</button>
+    </div>
+    <input type="file" id="file-input" class="hidden" multiple>
+</header>
+
+<div class="workspace-shell">
+    <div class="chat-column">
+        <main id="chat-area"></main>
+        <footer class="composer">
+            <div class="composer-inner">
+                <textarea id="user-input" rows="1" placeholder="Message Qwen4... (Enter to send, Shift+Enter for newline, or drop files anywhere)"></textarea>
+                <button id="btn-send" class="primary">Send</button>
+                <button id="btn-stop" class="danger hidden">Stop</button>
+            </div>
+        </footer>
+    </div>
+
+    <aside id="explorer-sidebar">
+        <div class="explorer-header">
+            <span>Workspace Explorer</span>
+            <div style="display:flex;gap:4px;">
+                <button id="btn-refresh-files" class="tiny" title="Refresh workspace files">↻</button>
+                <button id="btn-close-explorer" class="tiny" title="Collapse Explorer">×</button>
+            </div>
+        </div>
+        <div id="explorer-body" class="explorer-body"></div>
+    </aside>
+</div>
+
+<!-- Stage Floating Window -->
+<section id="stage-window" class="floating-window hidden" style="left: 60px; top: 70px; width: 660px; height: 480px;">
+    <div id="stage-header" class="win-header">
+        <span id="stage-title" class="win-title">Stage</span>
+        <div class="win-controls">
+            <button id="btn-stage-log" class="tiny" title="Open stage.log in File Peek">Log</button>
+            <button id="btn-stage-restart" class="tiny" title="Reload scene">↻ Restart</button>
+            <button id="btn-stage-close" class="tiny danger" title="Close and stop Stage">×</button>
+        </div>
+    </div>
+    <div id="stage-body" class="win-body"></div>
+    <div class="win-footer">
+        <span id="stage-status">Idle</span>
+        <span id="stage-dims">viewport 0×0</span>
+    </div>
+</section>
+
+<!-- File Peek Floating Window -->
+<section id="peek-window" class="floating-window hidden" style="left: 110px; top: 96px; width: 620px; height: 460px;">
+    <div id="peek-header" class="win-header">
+        <span id="peek-title" class="win-title">File Peek</span>
+        <div class="win-controls">
+            <button id="btn-peek-run" class="tiny primary hidden" title="Launch HTML file in Stage">▶ Run</button>
+            <button id="btn-peek-edit" class="tiny hidden">Edit</button>
+            <button id="btn-peek-save" class="tiny primary hidden">Save</button>
+            <button id="btn-peek-reload" class="tiny" title="Reload from workspace">↻</button>
+            <button id="btn-peek-close" class="tiny danger" title="Close File Peek">×</button>
+        </div>
+    </div>
+    <div id="peek-body" class="win-body">
+        <pre id="peek-content-pre" class="hidden"></pre>
+        <textarea id="peek-editor" class="hidden"></textarea>
+        <img id="peek-image" class="hidden" alt="Preview">
+    </div>
+    <div class="win-footer">
+        <span id="peek-meta">No file loaded</span>
+        <span id="peek-status"></span>
+    </div>
+</section>
+
+<!-- Storage & Settings Modal -->
+<div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+        <div class="modal-head">
+            <span>Storage &amp; Settings</span>
+            <button id="btn-close-settings" class="tiny">Close</button>
+        </div>
+        <div class="modal-body">
+            <div>
+                <div style="font-weight:600;margin-bottom:8px;">Inference Endpoint</div>
+                <div class="field-grid">
+                    <div class="field-group">
+                        <label for="cfg-endpoint">Chat Completions URL</label>
+                        <input id="cfg-endpoint" type="text">
+                    </div>
+                    <div class="field-group">
+                        <label for="cfg-model">Model Name</label>
+                        <input id="cfg-model" type="text">
+                    </div>
+                    <div class="field-group">
+                        <label for="cfg-ctx">Context Limit</label>
+                        <input id="cfg-ctx" type="number" min="1024" step="1024">
+                    </div>
+                </div>
+                <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
+                    <button id="btn-save-settings" class="primary">Save Settings</button>
+                    <span id="settings-msg" style="font-size:12px;color:var(--green);"></span>
+                </div>
+            </div>
+
+            <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span style="font-weight:600;">Workspace Files (middleman.py)</span>
+                    <div style="display:flex;gap:6px;">
+                        <button id="btn-modal-new-file" class="tiny primary">+ New File</button>
+                        <button id="btn-modal-upload" class="tiny">Upload Files</button>
+                    </div>
+                </div>
+                <div id="modal-file-list" class="modal-file-list"></div>
+            </div>
+
+            <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span style="font-weight:600;">LLM Persistent Memory (JSON)</span>
+                    <div style="display:flex;gap:6px;">
+                        <button id="btn-save-memory" class="tiny primary">Save JSON</button>
+                        <button id="btn-clear-memory" class="tiny danger">Clear Memory</button>
+                    </div>
+                </div>
+                <textarea id="memory-editor" rows="7" style="width:100%;font-family:var(--mono);font-size:12px;"></textarea>
+                <div id="memory-msg" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="drop-overlay" class="hidden">Drop files to upload into jailed workspace</div>
+
+<script type="module" src="client_app.js"></script>
+</body>
+</html>

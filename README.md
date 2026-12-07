@@ -1,2 +1,6 @@
 # RADo
-RADo, a barebones local helper agent using llama.cpp 
+RADo, a KISS agent helper API.
+
+Aimed at Rapid Application Development.
+
+

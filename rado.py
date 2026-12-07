@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""
+rado.py — Modular zero-dependency Python middleman for interfacing to OpenAI API.
+
+Core responsibilities:
+  - Serves index.html, styles.css, client_*.js, and sibling static assets
+  - Streaming reverse proxy for /v1/* -> llama-server (preserves SSE streaming)
+  - Dispatches /api/* routes to autonomous proxy tool modules (proxy_tools_*.py)
+
+Usage:
+  python3 middleman.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./workspace
+"""
+
+import argparse
+import datetime
+import http.client
+import json
+import posixpath
+import sys
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import proxy_tools_files
+import proxy_tools_web
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+
+CONFIG = {
+    "llama_url": "http://127.0.0.1:9931",
+    "workspace": (SCRIPT_DIR / "workspace").resolve(),
+    "static_dir": SCRIPT_DIR,
+    "allow_private_web": False,
+    "max_upload_bytes": 50 * 1024 * 1024,
+    "max_web_bytes": 2 * 1024 * 1024,
+    "web_timeout": 15,
+}
+
+# Register autonomous proxy tool collections here
+TOOL_MODULES = [
+    proxy_tools_files,
+    proxy_tools_web,
+]
+
+
+class MiddlemanHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        sys.stderr.write(f"[{ts}] {self.address_string()} {fmt % args}\n")
+
+    def send_cors_headers(self, *, allow_any: bool = False):
+        """Refuse CORS to opaque sandboxed iframes (Origin: null) on /api/* and /v1/*."""
+        origin = self.headers.get("Origin", "")
+        if allow_any:
+            self.send_header("Access-Control-Allow-Origin", "*")
+        elif origin and origin != "null":
+            try:
+                parsed = urllib.parse.urlparse(origin)
+                if parsed.hostname in ("127.0.0.1", "localhost", "::1"):
+                    self.send_header("Access-Control-Allow-Origin", origin)
+                    self.send_header("Vary", "Origin")
+            except Exception:
+                pass
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Filename")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def send_json(self, status: int, payload: dict):
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_cors_headers()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def read_body(self) -> bytes:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length > CONFIG["max_upload_bytes"]:
+            raise ValueError(f"Request body exceeds limit ({CONFIG['max_upload_bytes']} bytes).")
+        return self.rfile.read(length) if length > 0 else b""
+
+    def read_json_body(self) -> dict:
+        raw = self.read_body()
+        if not raw:
+            return {}
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON body must be an object.")
+        return data
+
+    # -------------------------------------------------------------------------
+    # ROUTING
+    # -------------------------------------------------------------------------
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path.startswith("/v1/"):
+            return self.proxy_llama()
+        if path == "/api/info":
+            return self.send_json(200, {"ok": True, "yolo": False})
+
+        try:
+            for mod in TOOL_MODULES:
+                if hasattr(mod, "handle_get") and mod.handle_get(self, path, parsed.query, CONFIG):
+                    return
+        except proxy_tools_files.JailError as exc:
+            return self.send_json(403, {"error": str(exc)})
+        except Exception as exc:
+            return self.send_json(400, {"error": str(exc)})
+
+        return self.serve_static(path)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path.startswith("/v1/"):
+            return self.proxy_llama()
+
+        try:
+            for mod in TOOL_MODULES:
+                if hasattr(mod, "handle_post") and mod.handle_post(self, path, parsed.query, CONFIG):
+                    return
+            return self.send_json(404, {"error": f"Unknown endpoint: {path}"})
+        except proxy_tools_files.JailError as exc:
+            return self.send_json(403, {"error": str(exc)})
+        except FileNotFoundError as exc:
+            return self.send_json(404, {"error": str(exc)})
+        except (ValueError, json.JSONDecodeError) as exc:
+            return self.send_json(400, {"error": str(exc)})
+        except Exception as exc:
+            return self.send_json(500, {"error": f"Internal error: {exc}"})
+
+    # -------------------------------------------------------------------------
+    # STREAMING REVERSE PROXY TO LLAMA-SERVER (/v1/*)
+    # -------------------------------------------------------------------------
+    def proxy_llama(self):
+        upstream = urllib.parse.urlparse(CONFIG["llama_url"])
+        conn_cls = http.client.HTTPSConnection if upstream.scheme == "https" else http.client.HTTPConnection
+        port = upstream.port or (443 if upstream.scheme == "https" else 80)
+
+        body = self.read_body() if self.command in ("POST", "PUT", "PATCH") else None
+        fwd_headers = {}
+        for k, v in self.headers.items():
+            if k.lower() in ("host", "connection", "content-length", "transfer-encoding", "accept-encoding"):
+                continue
+            fwd_headers[k] = v
+        if body is not None:
+            fwd_headers["Content-Length"] = str(len(body))
+
+        conn = conn_cls(upstream.hostname, port, timeout=600)
+        try:
+            conn.request(self.command, self.path, body=body, headers=fwd_headers)
+            resp = conn.getresponse()
+
+            self.send_response(resp.status, resp.reason)
+            self.send_cors_headers()
+            ctype = resp.getheader("Content-Type", "application/json")
+            is_sse = "text/event-stream" in ctype.lower()
+
+            for k, v in resp.getheaders():
+                lk = k.lower()
+                if lk in ("transfer-encoding", "connection", "keep-alive"):
+                    continue
+                if is_sse and lk == "content-length":
+                    continue
+                self.send_header(k, v)
+            if is_sse:
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+            self.end_headers()
+
+            if is_sse:
+                while True:
+                    chunk = resp.read1(4096) if hasattr(resp, "read1") else resp.read(512)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                self.close_connection = True
+            else:
+                while True:
+                    chunk = resp.read(16384)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception as exc:
+            try:
+                self.send_json(502, {"error": f"Failed reaching llama-server ({CONFIG['llama_url']}): {exc}"})
+            except Exception:
+                pass
+        finally:
+            conn.close()
+
+    # -------------------------------------------------------------------------
+    # STATIC ASSET SERVING (index.html, styles.css, client_*.js, sibling libs)
+    # -------------------------------------------------------------------------
+    def serve_static(self, url_path: str):
+        clean = posixpath.normpath(urllib.parse.unquote(url_path)).lstrip("/")
+        if not clean or clean == ".":
+            clean = "index.html"
+        if ".." in clean.split("/"):
+            return self.send_json(403, {"error": "Forbidden"})
+
+        static_root = CONFIG["static_dir"].resolve()
+        target = (static_root / clean).resolve()
+        try:
+            target.relative_to(static_root)
+        except ValueError:
+            return self.send_json(403, {"error": "Forbidden"})
+
+        # Never serve Python source files or workspace contents via static handler
+        if target.suffix == ".py" or target.name.startswith("."):
+            return self.send_json(403, {"error": "Forbidden"})
+        if not target.exists() or not target.is_file():
+            return self.send_json(404, {"error": f"Not found: /{clean} (looked in {static_root})"})
+
+        data = target.read_bytes()
+        self.send_response(200)
+        self.send_cors_headers(allow_any=True)
+        self.send_header("Content-Type", proxy_tools_files.guess_mime(target.name))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Qwen4 Local RAD Middleman Server")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8080, help="Bind port (default: 8080)")
+    parser.add_argument("--llama-url", default="http://127.0.0.1:9931", help="Upstream llama-server URL")
+    parser.add_argument("--workspace", default=str(SCRIPT_DIR / "workspace"), help="Jailed workspace directory")
+    parser.add_argument("--static-dir", default=str(SCRIPT_DIR), help="Directory containing index.html and static assets")
+    parser.add_argument("--allow-private-web", action="store_true", help="Allow web_fetch to access local/private IPs")
+    args = parser.parse_args()
+
+    ws = Path(args.workspace).resolve()
+    ws.mkdir(parents=True, exist_ok=True)
+
+    CONFIG["llama_url"] = args.llama_url.rstrip("/")
+    CONFIG["workspace"] = ws
+    CONFIG["static_dir"] = Path(args.static_dir).resolve()
+    CONFIG["allow_private_web"] = args.allow_private_web
+
+    server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)
+    print(f"Qwen4 Middleman running at http://{args.host}:{args.port}/")
+    print(f"  Static dir : {CONFIG['static_dir']}")
+    print(f"  Workspace  : {CONFIG['workspace']} (jailed)")
+    print(f"  llama-srv  : {CONFIG['llama_url']}")
+    print(f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down middleman.")
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
