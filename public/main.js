@@ -32,12 +32,12 @@ import {
     makeWindowDraggable
 } from "./client_core.js";
 
-import * as memoryTools from "./client_tools_memory.js";
-import * as fileTools from "./client_tools_files.js";
-import * as webTools from "./client_tools_web.js";
-import * as sandboxTools from "./client_tools_sandbox.js";
-import * as stageTools from "./client_tools_stage.js";
-import * as chatTools from "./client_tools_chats.js";
+import * as memoryTools from "./tools/memory.js";
+import * as fileTools from "./tools/files.js";
+import * as webTools from "./tools/web.js";
+import * as sandboxTools from "./tools/sandbox.js";
+import * as stageTools from "./tools/window.js";
+import * as chatTools from "./tools/chat.js";
 
 // =========================================================================
 // 1. AUTONOMOUS TOOL REGISTRY & SYSTEM PROMPT
