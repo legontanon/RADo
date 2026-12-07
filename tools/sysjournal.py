@@ -24,19 +24,27 @@ def read_journal(unit: str, since: str = "", priority: str = "", grep: str = "")
         raise ValueError(f"'priority' must be one of: {', '.join(PRIORITIES)}.")
     if len(grep) > GREP_MAX_CHARS:
         raise ValueError(f"'grep' must be at most {GREP_MAX_CHARS} characters.")
+    # The regex is applied here rather than with `journalctl -g`, whose PCRE2 and exit-status behavior varies by build.
+    pattern = None
+    if grep:
+        try:
+            pattern = re.compile(grep)
+        except re.error as exc:
+            raise ValueError(f"Invalid 'grep' regex: {exc}.") from exc
     # Argument list, never a shell string.
     cmd = ["journalctl", "--user", "-u", unit, "--no-pager", "-o", "short-iso"]
     if since:
         cmd += ["--since", since]
     if priority:
         cmd += ["-p", priority]
-    if grep:
-        cmd += ["-g", grep]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, check=False)
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or f"journalctl exited with {proc.returncode}")
     # journalctl prints "-- No entries --" style markers; they are not log lines.
-    return [line for line in proc.stdout.splitlines() if line and not line.startswith("-- ")]
+    lines = [line for line in proc.stdout.splitlines() if line and not line.startswith("-- ")]
+    if pattern is not None:
+        lines = [line for line in lines if pattern.search(line)]
+    return lines
 
 
 def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
@@ -57,7 +65,7 @@ def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
     priority = (qs.get("priority") or [""])[0]
     grep = (qs.get("grep") or [""])[0]
     if grep and (qs.get("ignore_case") or ["0"])[0] in ("1", "true"):
-        # PCRE2 inline flag: case-insensitive match without extra journalctl options.
+        # Inline flag at the start of the pattern: case-insensitive match.
         grep = "(?i)" + grep
     mode = (qs.get("mode") or ["lines"])[0]
     if mode not in ("lines", "count"):
