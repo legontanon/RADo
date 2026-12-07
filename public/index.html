@@ -21,6 +21,7 @@
         <button id="btn-clear-chat" class="danger">Clear Chat</button>
         <button id="btn-settings">Storage &amp; Settings</button>
         <button id="btn-explorer" class="active-toggle">Explorer</button>
+        <button id="btn-tasks">Tasks</button>
         <a href="/ui_help.html" target="_blank" rel="noopener" class="header-link">Help</a>
     </div>
     <input type="file" id="file-input" class="hidden" multiple>
@@ -151,6 +152,36 @@
                 </div>
                 <textarea id="memory-editor" rows="7" style="width:100%;font-family:var(--mono);font-size:12px;"></textarea>
                 <div id="memory-msg" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Server-side Tasks Modal (requires the server to run with --with-tasks) -->
+<div id="tasks-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+        <div class="modal-head">
+            <span>Server Tasks</span>
+            <button id="btn-close-tasks">Close</button>
+        </div>
+        <div class="modal-body">
+            <div id="tasks-disabled" class="hidden" style="color:var(--muted);">
+                Tasks are disabled on this server. Start RADo with <code>--with-tasks</code> to enable them.
+            </div>
+            <div id="tasks-enabled" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="field-group">
+                    <label for="task-code">Python script (runs in the server sandbox, workspace files only)</label>
+                    <textarea id="task-code" rows="10" style="font-family:var(--mono);font-size:12px;"></textarea>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <label for="task-timeout" style="font-size:12px;color:var(--muted);">Timeout (s)</label>
+                    <input id="task-timeout" type="number" min="1" max="120" value="30" style="width:90px;">
+                    <button id="btn-run-task">Run</button>
+                    <button id="btn-refresh-tasks">Refresh list</button>
+                </div>
+                <div id="task-msg" style="font-size:12px;color:var(--muted);"></div>
+                <div id="task-list" class="modal-file-list"></div>
+                <pre id="task-result" style="font-family:var(--mono);font-size:12px;white-space:pre-wrap;max-height:260px;overflow-y:auto;margin:0;"></pre>
             </div>
         </div>
     </div>

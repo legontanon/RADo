@@ -32,6 +32,7 @@ import {
     makeWindowDraggable
 } from "./client_core.js";
 import { renderMarkdown, isMarkdownFileName } from "./markdown.js";
+import { initTasksUI } from "./tasks_ui.js";
 
 import * as memoryTools from "./tools/memory.js";
 import * as fileTools from "./tools/files.js";
@@ -1856,6 +1857,7 @@ function bindEvents() {
 }
 
 function init() {
+    initTasksUI();
     stageTools.initStageUI({
         stageWindow,
         stageHeader,
