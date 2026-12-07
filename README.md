@@ -19,7 +19,7 @@ Only the Python standard library is used. There are no pip dependencies.
 ## Quick start
 
 ```bash
-python3 rado.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./workspace
+python3 rado.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./.rado/workspace
 ```
 
 Then open <http://127.0.0.1:8080> in a browser.
@@ -31,7 +31,7 @@ Then open <http://127.0.0.1:8080> in a browser.
 | `--host` | `127.0.0.1` | Address to bind. |
 | `--port` | `8080` | Port to listen on. |
 | `--llama-url` | `http://127.0.0.1:9931` | Base URL of the llama-server that `/v1/*` is proxied to. |
-| `--workspace` | `./workspace` | Directory for user files. Created at startup if missing. |
+| `--workspace` | `./.rado/workspace` | Directory for user files. Created at startup if missing. |
 | `--static-dir` | `public/` | Directory served for the web UI. |
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
 
