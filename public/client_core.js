@@ -232,6 +232,13 @@ export async function getAllFiles() {
     return Array.isArray(data.files) ? data.files : [];
 }
 
+// EventSource reconnects automatically after errors, so this only needs to be opened once.
+export function watchWorkspaceFiles(onChange) {
+    const source = new EventSource(apiUrl("/api/files/events"));
+    source.addEventListener("files", () => onChange());
+    return source;
+}
+
 export async function getFileByName(name) {
     const res = await fetch(apiUrl(`/api/files/raw?name=${encodeURIComponent(name)}`));
     if (res.status === 404) return null;

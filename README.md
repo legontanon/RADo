@@ -44,6 +44,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | --- | --- | --- |
 | GET | `/api/info` | Server status. |
 | GET | `/api/files` | List workspace files, sorted by modification time. |
+| GET | `/api/files/events` | Server-Sent Events stream. Sends a `files` event when the workspace listing changes (checked every 3 s). The UI uses it to refresh the Explorer. |
 | GET | `/api/files/read` | Read a file by line range (`start_line`, `end_line`) or character range (`offset`, `max_chars`). |
 | GET | `/api/files/raw` | Fetch a file (`download=1` forces an attachment). |
 | GET | `/api/journal` | Read-only `journalctl --user -u <unit>` output. `unit` must be in `--journal-units` (default `llama-server`, 403 otherwise). Also `lines` (1-2000, default 200; newest kept, `total_matches` reports the full count), `since`, `priority` (`emerg`…`debug`), `grep` (Python regex matched against each full output line, max 200 chars), `ignore_case`, and `mode=count` (returns `total`, `by_unit`, and a 5-line `sample`). |

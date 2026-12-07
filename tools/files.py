@@ -4,12 +4,17 @@ proxy_tools_files.py — Autonomous jailed workspace filesystem tool collection 
 
 import datetime
 import difflib
+import hashlib
+import json
 import mimetypes
 import os
 import re
 import shutil
+import time
 import urllib.parse
 from pathlib import Path
+
+WATCH_INTERVAL_S = 3.0
 
 
 class JailError(ValueError):
@@ -187,10 +192,50 @@ def apply_sed_ops(text: str, ops: list) -> tuple[str, str]:
     return "".join(lines), "".join(printed)
 
 
+def workspace_fingerprint(workspace: Path) -> str:
+    """Hash of the file listing (name, size, mtime); changes whenever a file is added, removed, or edited."""
+    h = hashlib.sha256()
+    for item in list_workspace_files(workspace):
+        h.update(f"{item['name']}\0{item['size']}\0{item['updatedAt']}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def stream_workspace_events(handler, workspace: Path, interval_s: float = WATCH_INTERVAL_S) -> None:
+    """Server-Sent Events: send a 'files' event whenever the workspace fingerprint changes.
+
+    Runs in the request's own thread until the client disconnects.
+    """
+    handler.send_response(200)
+    handler.send_cors_headers()
+    handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.close_connection = True
+
+    last = workspace_fingerprint(workspace)
+    try:
+        while True:
+            time.sleep(interval_s)
+            current = workspace_fingerprint(workspace)
+            if current != last:
+                last = current
+                handler.wfile.write(f"event: files\ndata: {json.dumps({'fingerprint': current})}\n\n".encode("utf-8"))
+            else:
+                handler.wfile.write(b": keep-alive\n\n")
+            handler.wfile.flush()
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        return
+
+
 def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
     ws = config["workspace"]
     if path == "/api/files":
         handler.send_json(200, {"files": list_workspace_files(ws)})
+        return True
+
+    if path == "/api/files/events":
+        stream_workspace_events(handler, ws)
         return True
 
     if path == "/api/files/read":

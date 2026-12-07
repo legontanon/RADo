@@ -19,6 +19,7 @@ import {
     getLlmMemory,
     saveLlmMemory,
     getAllFiles,
+    watchWorkspaceFiles,
     getFileByName,
     saveFileToDB,
     writeTextFileToDB,
@@ -1881,7 +1882,8 @@ function init() {
     updateContextMeter();
     renderExplorerTree();
     syncAllFileViews();
-    log.system.info(`RADo Modular Frontend ready (${TOOLS.length} tools loaded). Type dbg.help() for logger commands.`);
+    watchWorkspaceFiles(() => syncAllFileViews());
+`RADo Modular Frontend ready (${TOOLS.length} tools loaded). Type dbg.help() for logger commands.`);
 }
 
 init();
