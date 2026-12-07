@@ -15,6 +15,8 @@ import argparse
 import datetime
 import http.client
 import json
+import logging
+import logging.handlers
 import posixpath
 import sys
 import urllib.parse
@@ -273,6 +275,31 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class _NoticeSysLogHandler(logging.handlers.SysLogHandler):
+    """Emit every record at syslog priority 'notice' (the level `journalctl -p notice` shows)."""
+
+    def mapPriority(self, levelName: str) -> str:
+        return "notice"
+
+
+def log_banner_to_syslog(lines: list[str]) -> None:
+    """Best effort: journald reads /dev/log. Without it (macOS, containers) the stdout banner still shows."""
+    if not Path("/dev/log").exists():
+        return
+    logger = logging.getLogger("rado.banner")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    handler = _NoticeSysLogHandler(address="/dev/log", facility=logging.handlers.SysLogHandler.LOG_USER)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+    try:
+        for line in lines:
+            logger.info(line)
+    finally:
+        logger.removeHandler(handler)
+        handler.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="RADo Local RAD Server")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
@@ -298,14 +325,19 @@ def main():
     CONFIG["with_tasks"] = args.with_tasks
 
     server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)
-    print(f"RADo running at http://{args.host}:{args.port}/")
-    print(f"  Static dir : {CONFIG['static_dir']}")
-    print(f"  Workspace  : {CONFIG['workspace']} (jailed)")
-    print(f"  llama-srv  : {CONFIG['llama_url']}")
-    print(f"  Journal    : {', '.join(CONFIG['journal_units'])}")
-    print(f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}")
-    print(f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}")
-    print(f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}")
+    banner = [
+        f"RADo running at http://{args.host}:{args.port}/",
+        f"  Static dir : {CONFIG['static_dir']}",
+        f"  Workspace  : {CONFIG['workspace']} (jailed)",
+        f"  llama-srv  : {CONFIG['llama_url']}",
+        f"  Journal    : {', '.join(CONFIG['journal_units'])}",
+        f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}",
+        f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
+        f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}",
+    ]
+    for line in banner:
+        print(line)
+    log_banner_to_syslog(banner)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
