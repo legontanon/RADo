@@ -34,6 +34,7 @@ Then open <http://127.0.0.1:8080> in a browser.
 | `--workspace` | `~/.rado/workspace` | Directory for user files. Created at startup if missing. |
 | `--static-dir` | `public/` | Directory served for the web UI. |
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
+| `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
 
 ## API overview
 
@@ -43,6 +44,7 @@ Then open <http://127.0.0.1:8080> in a browser.
 | GET | `/api/files` | List workspace files, sorted by modification time. |
 | GET | `/api/files/read` | Read a file by line range (`start_line`, `end_line`) or character range (`offset`, `max_chars`). |
 | GET | `/api/files/raw` | Fetch a file (`download=1` forces an attachment). |
+| GET | `/api/journal` | Read-only `journalctl --user -u <unit>` output. `unit` must be in `--journal-units` (default `llama-server`, 403 otherwise). Also `lines` (1-2000, default 200) and `since`. |
 | POST | `/api/files/{upload,write,patch,append,rename,delete,backup}` | Modify workspace files. `patch` refuses multiple matches unless `replace_all=true`. Requires the `X-RADo-Client: 1` header. |
 | POST | `/api/web/fetch` | Fetch a public URL as text. Body: `{url, max_chars, raw}`. Requires `X-RADo-Client: 1`. |
 | POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. Requires `X-RADo-Client: 1`. |

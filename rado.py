@@ -23,6 +23,7 @@ from pathlib import Path
 
 from tools import files as tool_files
 from tools import web as tool_web
+from tools import sysjournal as tool_sysjournal
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -34,12 +35,14 @@ CONFIG = {
     "max_upload_bytes": 50 * 1024 * 1024,
     "max_web_bytes": 2 * 1024 * 1024,
     "web_timeout": 15,
+    "journal_units": ["llama-server"],
 }
 
 # Register autonomous proxy tool collections here
 TOOL_MODULES = [
     tool_files,
     tool_web,
+    tool_sysjournal,
 ]
 
 
@@ -251,6 +254,7 @@ def main():
     parser.add_argument("--workspace", default=str(Path.home() / ".rado" / "workspace"), help="Jailed workspace directory")
     parser.add_argument("--static-dir", default=str(SCRIPT_DIR / "public"), help="Directory containing index.html and static assets")
     parser.add_argument("--allow-private-web", action="store_true", help="Allow web_fetch to access local/private IPs")
+    parser.add_argument("--journal-units", default="llama-server", help="Comma-separated systemd user units readable via /api/journal (default: llama-server)")
     args = parser.parse_args()
 
     ws = Path(args.workspace).resolve()
@@ -260,12 +264,14 @@ def main():
     CONFIG["workspace"] = ws
     CONFIG["static_dir"] = Path(args.static_dir).resolve()
     CONFIG["allow_private_web"] = args.allow_private_web
+    CONFIG["journal_units"] = [u.strip() for u in args.journal_units.split(",") if u.strip()]
 
     server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)
     print(f"RADo running at http://{args.host}:{args.port}/")
     print(f"  Static dir : {CONFIG['static_dir']}")
     print(f"  Workspace  : {CONFIG['workspace']} (jailed)")
     print(f"  llama-srv  : {CONFIG['llama_url']}")
+    print(f"  Journal    : {', '.join(CONFIG['journal_units'])}")
     print(f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}")
     try:
         server.serve_forever()

@@ -36,6 +36,7 @@ import { renderMarkdown, isMarkdownFileName } from "./markdown.js";
 import * as memoryTools from "./tools/memory.js";
 import * as fileTools from "./tools/files.js";
 import * as webTools from "./tools/web.js";
+import * as sysjournalTools from "./tools/sysjournal.js";
 import * as sandboxTools from "./tools/sandbox.js";
 import * as stageTools from "./tools/window.js";
 import * as chatTools from "./tools/chat.js";
@@ -48,6 +49,7 @@ const TOOL_COLLECTIONS = [
     memoryTools,
     fileTools,
     webTools,
+    sysjournalTools,
     stageTools,
     chatTools
 ];
