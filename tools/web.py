@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-USER_AGENT = "Qwen4-Middleman/0.2 (+local-rad)"
+USER_AGENT = "RADo/0.2 (+local-rad)"
 
 
 def check_public_url(url: str, *, allow_private: bool = False) -> urllib.parse.ParseResult:

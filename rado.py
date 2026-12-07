@@ -239,7 +239,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Qwen4 Local RAD Middleman Server")
+    parser = argparse.ArgumentParser(description="RADo Local RAD Server")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8080, help="Bind port (default: 8080)")
     parser.add_argument("--llama-url", default="http://127.0.0.1:9931", help="Upstream llama-server URL")
@@ -257,7 +257,7 @@ def main():
     CONFIG["allow_private_web"] = args.allow_private_web
 
     server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)
-    print(f"Qwen4 Middleman running at http://{args.host}:{args.port}/")
+    print(f"RADo running at http://{args.host}:{args.port}/")
     print(f"  Static dir : {CONFIG['static_dir']}")
     print(f"  Workspace  : {CONFIG['workspace']} (jailed)")
     print(f"  llama-srv  : {CONFIG['llama_url']}")

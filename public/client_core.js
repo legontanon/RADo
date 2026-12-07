@@ -5,14 +5,14 @@ export const LOG_LEVELS = { off: 0, error: 1, warn: 2, info: 3, debug: 4, trace:
 export const LOG_DOMAINS = ["api", "chat", "tools", "sandbox", "storage", "stage", "ui", "system"];
 
 export const KEYS = {
-    settings: "qwen4_settings_v1",
-    memory: "qwen4_llm_memory_v1",
-    sessions: "qwen4_sessions_v1",
-    activeSession: "qwen4_active_session_v1",
-    legacyHistory: "qwen4_chat_history_v1",
-    explorerOpen: "qwen4_explorer_open_v1",
-    treeCollapse: "qwen4_tree_collapse_v1",
-    logConfig: "qwen4_log_config_v1"
+    settings: "rado_settings_v1",
+    memory: "rado_llm_memory_v1",
+    sessions: "rado_sessions_v1",
+    activeSession: "rado_active_session_v1",
+    legacyHistory: "rado_chat_history_v1",
+    explorerOpen: "rado_explorer_open_v1",
+    treeCollapse: "rado_tree_collapse_v1",
+    logConfig: "rado_log_config_v1"
 };
 
 export function readJsonStorage(key, fallback) {
@@ -32,7 +32,7 @@ export function writeJsonStorage(key, value) {
     }
 }
 
-// --- Domain-scoped logger (window.dbg / window.qwenLog) ---
+// --- Domain-scoped logger (window.dbg / window.radoLog) ---
 const defaultLogConfig = () => ({ defaultLevel: "info", domains: {} });
 let logConfig = readJsonStorage(KEYS.logConfig, defaultLogConfig());
 if (!logConfig || typeof logConfig !== "object") logConfig = defaultLogConfig();
@@ -50,7 +50,7 @@ function effectiveLevel(domain) {
 function emitLog(domain, level, args) {
     const lvlNum = LOG_LEVELS[level] ?? LOG_LEVELS.info;
     if (lvlNum === 0 || lvlNum > effectiveLevel(domain)) return;
-    const prefix = `[qwen4:${domain}:${level}]`;
+    const prefix = `[rado:${domain}:${level}]`;
     const fn = level === "error" ? console.error
         : level === "warn" ? console.warn
         : level === "debug" || level === "trace" ? console.debug
@@ -72,7 +72,7 @@ for (const d of LOG_DOMAINS) {
 export const dbgApi = {
     help() {
         console.info([
-            "Qwen4 Console Logger (dbg / qwenLog):",
+            "RADo Console Logger (dbg / radoLog):",
             "  dbg.level('debug')           Set global default level (off|error|warn|info|debug|trace)",
             "  dbg.set('api', 'trace')      Set level for a domain (" + LOG_DOMAINS.join(", ") + ", or '*')",
             "  dbg.solo('api', 'tools')     Mute all except specified domains at debug",
@@ -112,7 +112,7 @@ export const dbgApi = {
     },
     status() {
         const out = { defaultLevel: logConfig.defaultLevel, domains: { ...logConfig.domains } };
-        console.info("[qwen4:logger]", out);
+        console.info("[rado:logger]", out);
         return out;
     },
     reset() {
@@ -123,7 +123,7 @@ export const dbgApi = {
 };
 
 window.dbg = dbgApi;
-window.qwenLog = dbgApi;
+window.radoLog = dbgApi;
 
 // --- General Utilities ---
 export function generateId(prefix = "id") {
@@ -189,7 +189,7 @@ export function getSettings() {
     }
     return {
         endpoint,
-        model: saved.model || "local-qwen4",
+        model: saved.model || "local-rado",
         ctxLimit: Number.isFinite(Number(saved.ctxLimit)) && Number(saved.ctxLimit) >= 1024
             ? Number(saved.ctxLimit)
             : 32768

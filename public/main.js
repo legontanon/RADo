@@ -484,7 +484,7 @@ function renderEmptyState() {
     const div = document.createElement("div");
     div.className = "empty-state";
     div.innerHTML = `
-        <h2>Qwen4 Local RAD Workspace</h2>
+        <h2>RADo Local Workspace</h2>
         <p>Modular frontend &amp; Python middleman: jailed workspace files, network-isolated JS sandbox (<code>fs</code> RPC), Stage window (<code>show_in_window</code> + <code>stage_eval</code>), web tools, and delegated sub-chats.</p>
         <p>Drop files anywhere or start chatting below.</p>
     `;
@@ -656,8 +656,8 @@ function renderMessageCard(msg, msgIndex) {
     role.className = "msg-role";
     role.textContent = msg.role === "user" ? "You"
         : msg.role === "tool" ? `Tool Result (${msg._toolName || msg.tool_call_id || "tool"})`
-        : isToolCallMsg ? "Qwen4 · Tool Call"
-        : "Qwen4";
+        : isToolCallMsg ? "RADo · Tool Call"
+        : "RADo";
     head.appendChild(role);
     if (Number.isInteger(msgIndex)) {
         head.appendChild(createMessageActionButtons(msgIndex));
@@ -721,7 +721,7 @@ function createStreamingCard() {
     head.className = "msg-header";
     const role = document.createElement("span");
     role.className = "msg-role";
-    role.textContent = "Qwen4 · streaming…";
+    role.textContent = "RADo · streaming…";
     head.appendChild(role);
     card.appendChild(head);
 
@@ -1659,7 +1659,7 @@ function bindEvents() {
     document.getElementById("btn-save-settings").addEventListener("click", () => {
         saveSettings({
             endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
-            model: cfgModel.value.trim() || "local-qwen4",
+            model: cfgModel.value.trim() || "local-rado",
             ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768)
         });
         updateContextMeter();
@@ -1750,7 +1750,7 @@ function init() {
     updateContextMeter();
     renderExplorerTree();
     syncAllFileViews();
-    log.system.info(`Qwen4 Modular Frontend ready (${TOOLS.length} tools loaded). Type dbg.help() for logger commands.`);
+    log.system.info(`RADo Modular Frontend ready (${TOOLS.length} tools loaded). Type dbg.help() for logger commands.`);
 }
 
 init();
