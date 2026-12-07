@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RADo UI Help</title>
+<style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #222; }
+    h1 { font-size: 1.6rem; }
+    h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 1px solid #ddd; padding-bottom: .25rem; }
+    code, kbd { font-family: ui-monospace, monospace; background: #f3f3f3; padding: 0 .25em; border-radius: 3px; }
+    kbd { border: 1px solid #ccc; }
+    dt { font-weight: 600; margin-top: .6rem; }
+    dd { margin: .15rem 0 0 1rem; }
+</style>
+</head>
+<body>
+
+<h1>RADo UI Help</h1>
+<p>RADo is a local chat interface for a llama-server model. The model can read and edit files in a
+sandboxed workspace. Everything below is about the browser UI.</p>
+
+<h2>Header</h2>
+<dl>
+    <dt>ctx pill</dt>
+    <dd>Estimated context use for the current chat. Click it to compact the chat.</dd>
+    <dt>+ New Chat</dt>
+    <dd>Starts a new chat session. Earlier sessions stay available.</dd>
+    <dt>Upload</dt>
+    <dd>Adds files to the workspace. You can also drop files anywhere on the page.</dd>
+    <dt>Stage</dt>
+    <dd>Opens the Stage window, which runs HTML files from the workspace.</dd>
+    <dt>Compact</dt>
+    <dd>Removes large file and tool payloads from older chat history to free up context.</dd>
+    <dt>Clear Chat</dt>
+    <dd>Deletes the messages in the current chat.</dd>
+    <dt>Storage &amp; Settings</dt>
+    <dd>Sets the model endpoint, model name, and context limit. It also lists workspace files and edits the persistent memory JSON.</dd>
+    <dt>Explorer</dt>
+    <dd>Shows or hides the workspace file tree on the right.</dd>
+</dl>
+
+<h2>Chat</h2>
+<ul>
+    <li>Type a message and press <kbd>Enter</kbd> to send. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line.</li>
+    <li>While the model is responding, the Send button becomes Stop.</li>
+    <li>Each message has buttons to hide its content (◌), fork the session up to it (Fork), duplicate it (Dup), or delete it (×).</li>
+    <li>The <strong>Hide</strong> bar above the chat filters out one kind of message: user, assistant, tool calls, tool results, or system. Hidden messages stay in the history.</li>
+</ul>
+
+<h2>Workspace Explorer</h2>
+<ul>
+    <li>Click a file to open it in File Peek.</li>
+    <li>Use the <strong>↻</strong> button to refresh the list.</li>
+    <li>Use <strong>×</strong> to collapse the Explorer.</li>
+</ul>
+
+<h2>File Peek</h2>
+<dl>
+    <dt>Source / Rendered</dt>
+    <dd>For Markdown files, switches between the rendered view and the raw text.</dd>
+    <dt>Edit / Save</dt>
+    <dd>Opens the file in an editor and saves it back to the workspace. <kbd>Ctrl</kbd>+<kbd>S</kbd> also saves.</dd>
+    <dt>▶ Run</dt>
+    <dd>Available for HTML files. Launches the file in Stage.</dd>
+    <dt>↻</dt>
+    <dd>Reloads the file from the workspace.</dd>
+</dl>
+
+<h2>Stage</h2>
+<ul>
+    <li>Runs HTML files in a sandboxed frame. Use <strong>↻ Restart</strong> to reload the scene.</li>
+    <li><strong>Log</strong> opens <code>stage.log</code> in File Peek.</li>
+    <li>Closing the window stops Stage.</li>
+</ul>
+
+<h2>Workspace limits</h2>
+<p>All file access is limited to the workspace folder. Paths that try to leave it, such as <code>../</code>, are rejected.
+Uploads are capped at 50 MB.</p>
+
+</body>
+</html>
