@@ -211,7 +211,8 @@ export function saveLlmMemory(mem) {
 
 // --- Middleman HTTP Workspace API ---
 export async function apiJson(path, options = {}) {
-    const res = await fetch(apiUrl(path), options);
+    const headers = { "X-RADo-Client": "1", ...(options.headers || {}) };
+    const res = await fetch(apiUrl(path), { ...options, headers });
     const text = await res.text();
     let data = {};
     try {

@@ -43,10 +43,12 @@ Then open <http://127.0.0.1:8080> in a browser.
 | GET | `/api/files` | List workspace files, sorted by modification time. |
 | GET | `/api/files/read` | Read a file by line range (`start_line`, `end_line`) or character range (`offset`, `max_chars`). |
 | GET | `/api/files/raw` | Fetch a file (`download=1` forces an attachment). |
-| POST | `/api/files/{upload,write,patch,append,rename,delete,backup}` | Modify workspace files. `patch` refuses multiple matches unless `replace_all=true`. |
-| POST | `/api/web/fetch` | Fetch a public URL as text. Body: `{url, max_chars, raw}`. |
-| POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. |
+| POST | `/api/files/{upload,write,patch,append,rename,delete,backup}` | Modify workspace files. `patch` refuses multiple matches unless `replace_all=true`. Requires the `X-RADo-Client: 1` header. |
+| POST | `/api/web/fetch` | Fetch a public URL as text. Body: `{url, max_chars, raw}`. Requires `X-RADo-Client: 1`. |
+| POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. Requires `X-RADo-Client: 1`. |
 | any | `/v1/*` | Streaming reverse proxy to llama-server. |
+
+All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
 
 ## Security
 

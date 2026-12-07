@@ -127,6 +127,11 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         if path.startswith("/v1/"):
             return self.proxy_llama()
 
+        # Custom header forces a CORS preflight, which cross-origin pages can't pass.
+        # Blocks simple-request CSRF against the /api write endpoints.
+        if path.startswith("/api/") and self.headers.get("X-RADo-Client") != "1":
+            return self.send_json(403, {"error": "Missing X-RADo-Client header."})
+
         try:
             for mod in TOOL_MODULES:
                 if hasattr(mod, "handle_post") and mod.handle_post(self, path, parsed.query, CONFIG):
