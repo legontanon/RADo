@@ -22,7 +22,7 @@ Only the Python standard library is used. There are no pip dependencies.
 python3 rado.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./.rado/workspace
 ```
 
-Then open <http://127.0.0.1:8080> in a browser.
+Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see <http://127.0.0.1:8080/ui_help.html> or [public/ui_help.html](public/ui_help.html).
 
 ## Options
 
