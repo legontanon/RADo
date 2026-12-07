@@ -36,6 +36,7 @@ Then open <http://127.0.0.1:8080> in a browser.
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
 | `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
 | `--context-max-chars` | `92000` | Character cap for `/v1/chat/completions` payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables pruning. |
+| `--with-tasks` | off | Enables the `/api/tasks*` endpoints (server-side Python task sandbox). When off, those paths are not served. |
 
 ## API overview
 
@@ -47,6 +48,9 @@ Then open <http://127.0.0.1:8080> in a browser.
 | GET | `/api/files/raw` | Fetch a file (`download=1` forces an attachment). |
 | GET | `/api/journal` | Read-only `journalctl --user -u <unit>` output. `unit` must be in `--journal-units` (default `llama-server`, 403 otherwise). Also `lines` (1-2000, default 200; newest kept, `total_matches` reports the full count), `since`, `priority` (`emerg`…`debug`), `grep` (PCRE2, max 200 chars), `ignore_case`, and `mode=count` (returns `total`, `by_unit`, and a 5-line `sample`). |
 | POST | `/api/files/{upload,write,patch,sed,append,rename,delete,backup}` | Modify workspace files. `patch` refuses multiple matches unless `replace_all=true`. `sed` applies ordered print/substitute/delete/replace/insert ops (`print` returns numbered lines) and defaults to `dry_run=true` (returns a diff without writing). Requires the `X-RADo-Client: 1` header. |
+| POST | `/api/tasks/run` | Start a Python script in the task sandbox (see Security). Body: `{code, timeout_s}` (`timeout_s` 1-120, default 30). Asynchronous: returns `202` with `{id, status: "running", name}` immediately. Artifacts go to `tasks/<id>/` in the workspace. Requires `X-RADo-Client: 1`. Only with `--with-tasks`. |
+| GET | `/api/tasks` | List task ids, newest first, with `status` (`running` or `finished`). |
+| GET | `/api/tasks/result` | Poll a task. Query: `id`. Returns `{status: "running"}` until finished, then `{status: "finished", ok, exit_code, timed_out, error, duration_ms, stdout, stderr, ...}`. `404` for unknown ids. |
 | POST | `/api/web/fetch` | Fetch a public URL as text. Body: `{url, max_chars, raw}`. Requires `X-RADo-Client: 1`. |
 | POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. Requires `X-RADo-Client: 1`. |
 | any | `/v1/*` | Streaming reverse proxy to llama-server. |
@@ -59,6 +63,7 @@ All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does thi
 - **Web SSRF guard:** every fetch, including redirects, is checked against private, loopback, link-local, and reserved addresses.
 - **Static files:** `.py` files, dotfiles, and paths outside `--static-dir` are never served.
 - **CORS:** only localhost, `127.0.0.1`, and `::1` origins are allowed. `Origin: null` is rejected.
+- **Task sandbox (guardrail, not a hard boundary):** disabled unless the server is started with `--with-tasks`. `/api/tasks/run` runs each script in a background thread that starts a separate `python -B -E -s` child process with a minimal environment, a 30-120 s wall-clock timeout, CPU, memory (512 MB), file-size, and open-file rlimits, and a 64 KB output cap per stream. An audit hook inside the child allows reads and writes only inside the workspace (plus the Python install for imports), and blocks sockets, `ctypes`, and subprocesses. The `rado` helper module gives scripts jailed file read, write, append, patch, and delete, plus read-only `journalctl` for units in `--journal-units`. This does not isolate hostile code. Scripts run as the server user and can still exploit CPython-level escapes. Use a container or namespace sandbox for untrusted code.
 
 ## Limits
 
@@ -82,6 +87,8 @@ Add a server-side tool module under `tools/` that exposes `handle_get` and/or `h
 rado.py            entrypoint and HTTP handler
 tools/files.py     jailed workspace file API
 tools/web.py       web fetch and search API
+tools/tasks.py     task endpoints (/api/tasks/*)
+tools/task_runner.py  sandboxed child-process runner for tasks
 public/            browser UI (index.html, main.js, client_core.js, styles.css)
 public/tools/      client-side LLM tool modules
 ```
