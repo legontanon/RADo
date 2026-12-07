@@ -3,6 +3,7 @@ proxy_tools_files.py — Autonomous jailed workspace filesystem tool collection 
 """
 
 import datetime
+import difflib
 import mimetypes
 import os
 import re
@@ -101,6 +102,83 @@ def list_workspace_files(workspace: Path) -> list:
 # =============================================================================
 # AUTONOMOUS ROUTE DISPATCH (called by middleman.py)
 # =============================================================================
+def _int_field(op: dict, key: str, i: int) -> int:
+    value = op.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"Op #{i}: `{key}` must be an integer.")
+    return value
+
+
+def _line_range(op: dict, total: int, i: int, default_all: bool) -> tuple[int, int]:
+    if default_all:
+        start = _int_field(op, "start_line", i) if "start_line" in op else 1
+        end = _int_field(op, "end_line", i) if "end_line" in op else total
+    else:
+        if "start_line" not in op:
+            raise ValueError(f"Op #{i}: `start_line` is required.")
+        start = _int_field(op, "start_line", i)
+        end = _int_field(op, "end_line", i) if "end_line" in op else start
+    if total == 0 and default_all:
+        return 1, 0
+    if not 1 <= start <= end <= total:
+        raise ValueError(f"Op #{i}: line range {start}-{end} is outside the file (it has {total} lines).")
+    return start, end
+
+
+def _text_lines(text: str, i: int) -> list[str]:
+    if not isinstance(text, str):
+        raise ValueError(f"Op #{i}: `text` must be a string.")
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return text.splitlines(keepends=True)
+
+
+def apply_sed_ops(text: str, ops: list) -> str:
+    """Apply sed-style ops in order. Line numbers are 1-based and refer to the file as edited so far."""
+    lines = text.splitlines(keepends=True)
+    for i, op in enumerate(ops, 1):
+        if not isinstance(op, dict):
+            raise ValueError(f"Op #{i} must be an object.")
+        kind = op.get("op")
+
+        if kind == "substitute":
+            pattern = op.get("pattern")
+            replacement = op.get("replacement")
+            if not isinstance(pattern, str) or not pattern:
+                raise ValueError(f"Op #{i}: `pattern` must be a non-empty string.")
+            if not isinstance(replacement, str):
+                raise ValueError(f"Op #{i}: `replacement` must be a string.")
+            try:
+                rx = re.compile(pattern, re.IGNORECASE if op.get("ignore_case") else 0)
+            except re.error as exc:
+                raise ValueError(f"Op #{i}: invalid regex: {exc}") from exc
+            count = 0 if op.get("global") else 1
+            start, end = _line_range(op, len(lines), i, default_all=True)
+            for n in range(start - 1, end):
+                lines[n] = rx.sub(replacement, lines[n], count=count)
+
+        elif kind == "delete":
+            start, end = _line_range(op, len(lines), i, default_all=False)
+            del lines[start - 1:end]
+
+        elif kind == "replace":
+            start, end = _line_range(op, len(lines), i, default_all=False)
+            lines[start - 1:end] = _text_lines(op.get("text"), i)
+
+        elif kind == "insert":
+            after = _int_field(op, "after_line", i) if "after_line" in op else None
+            if after is None or not 0 <= after <= len(lines):
+                raise ValueError(f"Op #{i}: `after_line` must be between 0 and {len(lines)}.")
+            new_lines = _text_lines(op.get("text"), i)
+            if after == len(lines) and lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            lines[after:after] = new_lines
+
+        else:
+            raise ValueError(f"Op #{i}: unknown op '{kind}'. Use substitute, delete, replace, or insert.")
+    return "".join(lines)
+
+
 def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
     ws = config["workspace"]
     if path == "/api/files":
@@ -242,6 +320,40 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         handler.send_json(200, {
             "name": rel_posix(ws, target),
             "replacements": count if replace_all else 1,
+            "size": st.st_size,
+            "updatedAt": int(st.st_mtime * 1000),
+        })
+        return True
+
+    if path == "/api/files/sed":
+        body = handler.read_json_body()
+        name = body.get("name", "")
+        ops = body.get("ops")
+        dry_run = bool(body.get("dry_run", True))
+        if not isinstance(ops, list) or not ops:
+            raise ValueError("`ops` must be a non-empty list.")
+        target = resolve_jailed_path(ws, name)
+        if not target.exists():
+            raise FileNotFoundError(f"File '{name}' not found.")
+        orig = target.read_text(encoding="utf-8", errors="replace")
+        updated = apply_sed_ops(orig, ops)
+        changed = updated != orig
+        diff = "".join(difflib.unified_diff(
+            orig.splitlines(keepends=True),
+            updated.splitlines(keepends=True),
+            fromfile=rel_posix(ws, target),
+            tofile=rel_posix(ws, target),
+        ))
+        if changed and not dry_run:
+            target.write_text(updated, encoding="utf-8")
+        st = target.stat()
+        handler.send_json(200, {
+            "name": rel_posix(ws, target),
+            "dry_run": dry_run,
+            "changed": changed,
+            "ops_applied": len(ops),
+            "diff": diff[:20000],
+            "diff_truncated": len(diff) > 20000,
             "size": st.st_size,
             "updatedAt": int(st.st_mtime * 1000),
         })

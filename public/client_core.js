@@ -289,6 +289,14 @@ export async function patchFileInDB(name, find, replace, replaceAll = false) {
     });
 }
 
+export async function sedFileInDB(name, ops, dryRun = true) {
+    return await apiJson("/api/files/sed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, ops, dry_run: Boolean(dryRun) })
+    });
+}
+
 export async function appendFileInDB(name, content) {
     return await apiJson("/api/files/append", {
         method: "POST",

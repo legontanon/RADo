@@ -5,6 +5,7 @@ import {
     readFileSliceFromDB,
     writeTextFileToDB,
     patchFileInDB,
+    sedFileInDB,
     appendFileInDB,
     renameFileInDB,
     deleteFileFromDB,
@@ -68,6 +69,39 @@ export const schemas = [
                     replace_all: { type: "boolean", description: "Replace all occurrences (default false; errors if ambiguous)." }
                 },
                 required: ["name", "find", "replace"]
+            }
+        }
+    },
+    {
+        type: "function",
+        function: {
+            name: "sed_user_file",
+            description: "Sed-style editor for a workspace file. Applies ops in order; line numbers are 1-based and refer to the file as already edited by earlier ops. Defaults to dry_run=true, which returns a unified diff without writing. Call again with dry_run=false to apply. Ops: substitute (regex pattern, Python re replacement syntax such as \\1, optional global, ignore_case, start_line/end_line), delete (start_line, optional end_line), replace (start_line, text), insert (after_line 0..N, text).",
+            parameters: {
+                type: "object",
+                properties: {
+                    name: { type: "string" },
+                    ops: {
+                        type: "array",
+                        items: {
+                            type: "object",
+                            properties: {
+                                op: { type: "string", enum: ["substitute", "delete", "replace", "insert"] },
+                                pattern: { type: "string" },
+                                replacement: { type: "string" },
+                                global: { type: "boolean" },
+                                ignore_case: { type: "boolean" },
+                                start_line: { type: "integer" },
+                                end_line: { type: "integer" },
+                                after_line: { type: "integer" },
+                                text: { type: "string" }
+                            },
+                            required: ["op"]
+                        }
+                    },
+                    dry_run: { type: "boolean", description: "Preview only when true (default true)." }
+                },
+                required: ["name", "ops"]
             }
         }
     },
@@ -163,6 +197,20 @@ export const handlers = {
         const res = await patchFileInDB(args.name.trim(), args.find, args.replace, args.replace_all);
         await ctx.syncFiles?.();
         return `Patched "${res.name}" (${res.replacements} replacement(s), ${formatBytes(res.size)}).`;
+    },
+
+    async sed_user_file(args, ctx) {
+        if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
+        if (!Array.isArray(args.ops)) return "Error: `ops` must be an array.";
+        const dryRun = args.dry_run !== false;
+        const res = await sedFileInDB(args.name.trim(), args.ops, dryRun);
+        if (!res.dry_run) await ctx.syncFiles?.();
+        if (!res.changed) return `No changes to "${res.name}" (${res.ops_applied} op(s) applied).`;
+        const header = res.dry_run
+            ? `Dry run for "${res.name}" (${res.ops_applied} op(s)); nothing written. Call again with dry_run=false to apply.`
+            : `Applied ${res.ops_applied} op(s) to "${res.name}" (${formatBytes(res.size)}).`;
+        const truncated = res.diff_truncated ? "\n[diff truncated]" : "";
+        return `${header}\n${res.diff}${truncated}`;
     },
 
     async append_user_file(args, ctx) {
