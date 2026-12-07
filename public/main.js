@@ -1721,6 +1721,30 @@ function bindEvents() {
     makeWindowDraggable(stageWindow, stageHeader);
     makeWindowDraggable(peekWindow, peekHeader);
 
+    // Ctrl/Cmd-A inside a floating window selects only that window's body, not the whole page.
+    const floatingBodies = [
+        { winEl: stageWindow, bodyEl: stageBody },
+        { winEl: peekWindow, bodyEl: peekBody }
+    ];
+    let pointerWindow = null;
+    for (const entry of floatingBodies) {
+        entry.winEl.addEventListener("pointerdown", () => { pointerWindow = entry; });
+    }
+    document.addEventListener("pointerdown", (e) => {
+        if (!e.target.closest?.(".floating-window")) pointerWindow = null;
+    });
+    document.addEventListener("keydown", (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "a") return;
+        if (!pointerWindow || pointerWindow.winEl.classList.contains("hidden")) return;
+        if (e.target.closest?.("input, textarea, [contenteditable]")) return;
+        e.preventDefault();
+        const range = document.createRange();
+        range.selectNodeContents(pointerWindow.bodyEl);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+    });
+
     if (typeof ResizeObserver !== "undefined") {
         new ResizeObserver(() => stageTools.updateStageDimsDisplay()).observe(stageBody);
     }
