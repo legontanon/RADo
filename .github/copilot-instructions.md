@@ -10,7 +10,7 @@ RADo is a small, zero-dependency Python HTTP server ("KISS agent helper API") th
 - `public/` — browser UI: `index.html`, `styles.css`, `main.js`, `client_core.js` (API helpers, localStorage memory), and `public/tools/*.js` (client-side LLM tool schemas and handlers for chat, files, memory, sandbox, web, window).
 - `README.md` — minimal project description.
 
-Import convention: `rado.py` imports tool modules as `from tools import files as tool_files` (the `tools/` package has an `__init__.py`). Do not reintroduce `proxy_tools_*` names.
+Import convention: `rado.py` imports tool modules as `from tools import files as tool_files` (`tools/` is a namespace package with no `__init__.py`). Do not reintroduce `proxy_tools_*` names.
 
 ## Running
 
