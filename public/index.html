@@ -72,6 +72,7 @@
         <span id="peek-title" class="win-title">File Peek</span>
         <div class="win-controls">
             <button id="btn-peek-run" class="tiny primary hidden" title="Launch HTML file in Stage">▶ Run</button>
+            <button id="btn-peek-md" class="tiny hidden" title="Toggle rendered Markdown / source">Source</button>
             <button id="btn-peek-edit" class="tiny hidden">Edit</button>
             <button id="btn-peek-save" class="tiny primary hidden">Save</button>
             <button id="btn-peek-reload" class="tiny" title="Reload from workspace">↻</button>
@@ -79,6 +80,7 @@
         </div>
     </div>
     <div id="peek-body" class="win-body">
+        <div id="peek-markdown" class="markdown-body hidden"></div>
         <pre id="peek-content-pre" class="hidden"></pre>
         <textarea id="peek-editor" class="hidden"></textarea>
         <img id="peek-image" class="hidden" alt="Preview">

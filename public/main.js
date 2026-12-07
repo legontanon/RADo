@@ -31,6 +31,7 @@ import {
     bringToFront,
     makeWindowDraggable
 } from "./client_core.js";
+import { renderMarkdown, isMarkdownFileName } from "./markdown.js";
 
 import * as memoryTools from "./tools/memory.js";
 import * as fileTools from "./tools/files.js";
@@ -263,6 +264,8 @@ const peekStatus = document.getElementById("peek-status");
 const btnPeekRun = document.getElementById("btn-peek-run");
 const btnPeekEdit = document.getElementById("btn-peek-edit");
 const btnPeekSave = document.getElementById("btn-peek-save");
+const btnPeekMd = document.getElementById("btn-peek-md");
+const peekMarkdown = document.getElementById("peek-markdown");
 
 const settingsModal = document.getElementById("settings-modal");
 const cfgEndpoint = document.getElementById("cfg-endpoint");
@@ -900,6 +903,8 @@ const peekState = {
     fileName: null,
     editing: false,
     isText: false,
+    isMarkdown: false,
+    showSource: false,
     objectUrl: null
 };
 
@@ -927,10 +932,12 @@ async function openFilePeek(name, { edit = false } = {}) {
         peekStatus.textContent = "";
 
         peekPre.classList.add("hidden");
+        peekMarkdown.classList.add("hidden");
         peekEditor.classList.add("hidden");
         peekImage.classList.add("hidden");
         btnPeekEdit.classList.add("hidden");
         btnPeekSave.classList.add("hidden");
+        btnPeekMd.classList.add("hidden");
         btnPeekRun.classList.toggle("hidden", !isHtmlFileName(rec.name));
 
         if (isImageFile(rec) && !edit) {
@@ -941,6 +948,8 @@ async function openFilePeek(name, { edit = false } = {}) {
             const txt = await rec.blob.text();
             peekPre.textContent = txt;
             peekEditor.value = txt;
+            peekState.isMarkdown = isMarkdownFileName(rec.name);
+            peekState.showSource = false;
             if (edit) {
                 peekState.editing = true;
                 peekEditor.classList.remove("hidden");
@@ -949,10 +958,12 @@ async function openFilePeek(name, { edit = false } = {}) {
                 btnPeekEdit.classList.remove("hidden");
                 peekStatus.textContent = "Paste text and Save (Ctrl+S)";
             } else {
-                peekPre.classList.remove("hidden");
+                showPeekTextView();
                 btnPeekEdit.textContent = "Edit";
                 btnPeekEdit.classList.remove("hidden");
             }
+            btnPeekMd.classList.toggle("hidden", !peekState.isMarkdown);
+            btnPeekMd.textContent = "Source";
         } else {
             peekPre.textContent = `[Binary file: ${rec.name}, ${formatBytes(rec.size)}, ${rec.type}]`;
             peekPre.classList.remove("hidden");
@@ -967,10 +978,22 @@ async function openFilePeek(name, { edit = false } = {}) {
     }
 }
 
+// Shows the read-only text view: rendered Markdown for .md files unless Source is toggled on.
+function showPeekTextView() {
+    const rendered = peekState.isMarkdown && !peekState.showSource;
+    if (rendered) peekMarkdown.innerHTML = renderMarkdown(peekEditor.value);
+    peekMarkdown.classList.toggle("hidden", !rendered);
+    peekPre.classList.toggle("hidden", rendered);
+    peekPre.textContent = peekEditor.value;
+}
+
 function closeFilePeek() {
     clearPeekObjectUrl();
     peekState.fileName = null;
     peekState.editing = false;
+    peekState.isMarkdown = false;
+    peekState.showSource = false;
+    peekMarkdown.innerHTML = "";
     peekPre.textContent = "";
     peekEditor.value = "";
     peekWindow.classList.add("hidden");
@@ -1612,11 +1635,22 @@ function bindEvents() {
     btnPeekEdit.addEventListener("click", () => {
         if (!peekState.isText) return;
         peekState.editing = !peekState.editing;
-        peekPre.classList.toggle("hidden", peekState.editing);
         peekEditor.classList.toggle("hidden", !peekState.editing);
         btnPeekSave.classList.toggle("hidden", !peekState.editing);
         btnPeekEdit.textContent = peekState.editing ? "View" : "Edit";
-        if (peekState.editing) peekEditor.focus();
+        if (peekState.editing) {
+            peekPre.classList.add("hidden");
+            peekMarkdown.classList.add("hidden");
+            peekEditor.focus();
+        } else {
+            showPeekTextView();
+        }
+    });
+
+    btnPeekMd.addEventListener("click", () => {
+        peekState.showSource = !peekState.showSource;
+        btnPeekMd.textContent = peekState.showSource ? "Rendered" : "Source";
+        showPeekTextView();
     });
 
     btnPeekSave.addEventListener("click", async () => {
