@@ -1883,7 +1883,7 @@ function init() {
     renderExplorerTree();
     syncAllFileViews();
     watchWorkspaceFiles(() => syncAllFileViews());
-`RADo Modular Frontend ready (${TOOLS.length} tools loaded). Type dbg.help() for logger commands.`);
+    log.system.info(`RADo Modular Frontend ready (${TOOLS.length} tools loaded). Type dbg.help() for logger commands.`);
 }
 
 init();
