@@ -1,0 +1,14 @@
+[Unit]
+Description=RADo KISS agent helper API
+After=network-online.target llama-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/RADo
+ExecStart=/usr/bin/env python3 %h/RADo/rado.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace %h/.rado/workspace --journal-units llama-server,rado
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

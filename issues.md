@@ -21,6 +21,7 @@ Format: status / severity / description / repro / suggested fix
 - **Description:** The startup banner listing enabled modules ("Modules: tools.files, tools.web, ...") could not be found via `priority: notice` filtering or grep for "RADo" over 10 days of journal. Either it logs below notice, or to a unit other than llama-server.
 - **Why it matters:** The banner is the canonical "what's enabled right now" answer; agents and users should be able to find it programmatically.
 - **Suggested fix:** Log the banner at notice level (implemented as above). Still open: confirm it is reachable in the journal, and decide whether the stdout copy should stay.
+- **Update:** Request logs and errors now go to syslog too (`info` and `err`, prefixed `RADo:`), with stderr as the fallback when `/dev/log` is absent. Verified with a fake datagram socket: `<13>` banner, `<14>` request, `<11>` error. Still needs a real journal check on the host.
 - **Found:** 2026-12-07, testing session.
 
 ## 3. tools.tasks not registered in session tool lists

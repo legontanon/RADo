@@ -76,7 +76,23 @@ All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does thi
 | File read per call | 100,000 characters |
 | Chat payload budget (`/v1/chat/completions`) | 92,000 characters (`--context-max-chars`) |
 
-Before forwarding a chat request, RADo stubs out all but the two newest `tool` outputs, then drops the oldest messages in whole units (a `tool_calls` message together with its tool responses) until the payload fits the budget. The system prompt and the newest messages are kept. Each prune is logged to stderr.
+Before forwarding a chat request, RADo stubs out all but the two newest `tool` outputs, then drops the oldest messages in whole units (a `tool_calls` message together with its tool responses) until the payload fits the budget. The system prompt and the newest messages are kept. Each prune is logged.
+
+## Logging
+
+When `/dev/log` exists, RADo sends its logs to syslog, so journald keeps them. Request lines are logged at `info`, errors at `err`, and the startup banner at `notice`, each prefixed `RADo:`. Read them with `journalctl --user -g RADo` or `sysjournal`. The `/api/journal` endpoint reads only units listed in `--journal-units`, so add `rado` (or the name of the unit that runs RADo) to that list to view these logs through it. Without `/dev/log` (macOS, containers), logs go to stderr instead.
+
+### Running as a systemd user service
+
+`systemd/rado.service` runs RADo as the user unit `rado`, with `--journal-units llama-server,rado`, so `/api/journal` can read its logs. It assumes the repo is cloned at `~/RADo`.
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp systemd/rado.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now rado
+journalctl --user -u rado -g RADo
+```
 
 ## Extending
 

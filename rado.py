@@ -57,8 +57,10 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
-        ts = datetime.datetime.now().strftime("%H:%M:%S")
-        sys.stderr.write(f"[{ts}] {self.address_string()} {fmt % args}\n")
+        _log(logging.INFO, f"{self.address_string()} {fmt % args}")
+
+    def log_error(self, fmt, *args):
+        _log(logging.ERROR, f"{self.address_string()} {fmt % args}")
 
     def send_cors_headers(self, *, allow_any: bool = False):
         """Refuse CORS to opaque sandboxed iframes (Origin: null) on /api/* and /v1/*."""
@@ -172,9 +174,10 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         original = payload["messages"]
         pruned = tool_context_budget.enforce_context_budget(original, CONFIG["context_max_chars"])
         if pruned != original:
-            sys.stderr.write(
+            _log(
+                logging.INFO,
                 f"[context-budget] pruned chat payload: {len(original)} -> {len(pruned)} messages "
-                f"(cap {CONFIG['context_max_chars']} chars)\n"
+                f"(cap {CONFIG['context_max_chars']} chars)",
             )
         payload["messages"] = pruned
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -275,29 +278,39 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-class _NoticeSysLogHandler(logging.handlers.SysLogHandler):
-    """Emit every record at syslog priority 'notice' (the level `journalctl -p notice` shows)."""
+BANNER_LEVEL = 25  # Between INFO and WARNING; sent to syslog as 'notice', which `journalctl -p notice` shows.
+logging.addLevelName(BANNER_LEVEL, "BANNER")
+SYSLOG_LOGGER = logging.getLogger("rado")
+SYSLOG_LOGGER.propagate = False
+SYSLOG_LOGGER.setLevel(logging.INFO)
+_syslog_enabled = False
+
+
+class _RadoSysLogHandler(logging.handlers.SysLogHandler):
+    PRIORITIES = {"BANNER": "notice", "INFO": "info", "WARNING": "warning", "ERROR": "err"}
 
     def mapPriority(self, levelName: str) -> str:
-        return "notice"
+        return self.PRIORITIES.get(levelName, "info")
 
 
-def log_banner_to_syslog(lines: list[str]) -> None:
-    """Best effort: journald reads /dev/log. Without it (macOS, containers) the stdout banner still shows."""
-    if not Path("/dev/log").exists():
+def setup_syslog(address: str = "/dev/log") -> bool:
+    """Send RADo logs to journald through syslog. Returns False if the socket is absent (macOS, containers)."""
+    global _syslog_enabled
+    if not Path(address).exists():
+        return False
+    handler = _RadoSysLogHandler(address=address, facility=logging.handlers.SysLogHandler.LOG_USER)
+    handler.setFormatter(logging.Formatter("RADo: %(message)s"))
+    SYSLOG_LOGGER.addHandler(handler)
+    _syslog_enabled = True
+    return True
+
+
+def _log(level: int, msg: str) -> None:
+    if _syslog_enabled:
+        SYSLOG_LOGGER.log(level, msg)
         return
-    logger = logging.getLogger("rado.banner")
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-    handler = _NoticeSysLogHandler(address="/dev/log", facility=logging.handlers.SysLogHandler.LOG_USER)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(handler)
-    try:
-        for line in lines:
-            logger.info(line)
-    finally:
-        logger.removeHandler(handler)
-        handler.close()
+    ts = datetime.datetime.now().strftime("%H:%M:%S")
+    sys.stderr.write(f"[{ts}] {msg}\n")
 
 
 def main():
@@ -335,9 +348,11 @@ def main():
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
         f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}",
     ]
+    syslog_on = setup_syslog()
     for line in banner:
         print(line)
-    log_banner_to_syslog(banner)
+        if syslog_on:
+            SYSLOG_LOGGER.log(BANNER_LEVEL, line)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
