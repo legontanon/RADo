@@ -12,7 +12,8 @@ export const KEYS = {
     legacyHistory: "rado_chat_history_v1",
     explorerOpen: "rado_explorer_open_v1",
     treeCollapse: "rado_tree_collapse_v1",
-    logConfig: "rado_log_config_v1"
+    logConfig: "rado_log_config_v1",
+    hiddenKinds: "rado_hidden_kinds_v1"
 };
 
 export function readJsonStorage(key, fallback) {

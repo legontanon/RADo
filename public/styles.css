@@ -157,6 +157,20 @@ padding: 10px 12px;
 .msg-card.tool-result { border-left: 3px solid var(--purple); background: #181622; }
 .msg-card.system { border-left: 3px solid var(--muted); background: #141720; color: var(--muted); font-size: 12.5px; }
 .msg-card.error { border-left: 3px solid var(--red); background: #231518; color: #ffb4b4; }
+.msg-card.hidden-msg { padding: 6px 12px; opacity: 0.75; }
+.msg-hidden-note { font-size: 12px; color: var(--muted); font-style: italic; }
+
+.chat-filter {
+width: 100%;
+max-width: 880px;
+margin: 0 auto;
+display: flex;
+flex-wrap: wrap;
+align-items: center;
+gap: 6px;
+padding: 6px 16px 0;
+}
+.chat-filter-label { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
 
 .msg-header {
 display: flex;

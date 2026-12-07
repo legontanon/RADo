@@ -244,6 +244,10 @@ const fileInput = document.getElementById("file-input");
 const explorerSidebar = document.getElementById("explorer-sidebar");
 const explorerBody = document.getElementById("explorer-body");
 const btnExplorer = document.getElementById("btn-explorer");
+const chatFilter = document.getElementById("chat-filter");
+
+// Card kinds hidden for every session. Per-message hiding lives on msg._hidden.
+const hiddenKinds = new Set(readJsonStorage(KEYS.hiddenKinds, []));
 
 const stageWindow = document.getElementById("stage-window");
 const stageHeader = document.getElementById("stage-header");
@@ -495,6 +499,7 @@ function renderEmptyState() {
 }
 
 function appendSystemMessage(text, isError = false, showRecovery = false) {
+    if (!isError && hiddenKinds.has("system")) return;
     const empty = chatArea.querySelector(".empty-state");
     if (empty) empty.remove();
 
@@ -570,6 +575,7 @@ function duplicateMessageAt(msgIndex) {
     const orig = sess.messages[msgIndex];
     if (!orig) return;
     const clone = JSON.parse(JSON.stringify(orig));
+    delete clone._hidden;
     if (clone.role === "assistant" && Array.isArray(clone.tool_calls)) {
         clone.tool_calls.forEach((tc) => { tc.id = generateId("call"); });
     }
@@ -631,27 +637,67 @@ function createMessageActionButtons(msgIndex) {
     btnDup.title = "Duplicate this message";
     btnDup.onclick = () => duplicateMessageAt(msgIndex);
 
+    const btnHide = document.createElement("button");
+    btnHide.className = "tiny";
+    btnHide.textContent = "◌";
+    btnHide.title = "Hide this message's content in the chat view (kept in history)";
+    btnHide.onclick = () => toggleMessageHidden(msgIndex);
+
     const btnDel = document.createElement("button");
     btnDel.className = "tiny danger";
     btnDel.textContent = "×";
     btnDel.title = "Delete this message";
     btnDel.onclick = () => deleteMessageAt(msgIndex);
 
-    wrap.append(btnFork, btnDup, btnDel);
+    wrap.append(btnHide, btnFork, btnDup, btnDel);
     return wrap;
+}
+
+function getMessageKind(msg) {
+    const isToolCallMsg = msg.role === "assistant" && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0;
+    return msg.role === "user" ? "user"
+        : msg.role === "tool" ? "tool-result"
+        : isToolCallMsg ? "tool-call"
+        : "assistant";
+}
+
+function toggleMessageHidden(msgIndex) {
+    const sess = getActiveSession();
+    const msg = sess.messages[msgIndex];
+    if (!msg) return;
+    if (msg._hidden) delete msg._hidden;
+    else msg._hidden = true;
+    sess.updatedAt = Date.now();
+    saveSessions();
+    renderActiveSessionChat();
+}
+
+function toggleKindHidden(kind) {
+    if (hiddenKinds.has(kind)) hiddenKinds.delete(kind);
+    else hiddenKinds.add(kind);
+    writeJsonStorage(KEYS.hiddenKinds, [...hiddenKinds]);
+    syncChatFilterButtons();
+    renderActiveSessionChat();
+}
+
+function syncChatFilterButtons() {
+    chatFilter.querySelectorAll("button[data-kind]").forEach((btn) => {
+        const hidden = hiddenKinds.has(btn.dataset.kind);
+        btn.classList.toggle("active-toggle", hidden);
+        btn.title = hidden ? `Show ${btn.textContent.toLowerCase()} messages` : `Hide ${btn.textContent.toLowerCase()} messages`;
+    });
 }
 
 function renderMessageCard(msg, msgIndex) {
     const empty = chatArea.querySelector(".empty-state");
     if (empty) empty.remove();
 
+    const kind = getMessageKind(msg);
     const card = document.createElement("div");
-    const isToolCallMsg = msg.role === "assistant" && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0;
-    const kind = msg.role === "user" ? "user"
-        : msg.role === "tool" ? "tool-result"
-        : isToolCallMsg ? "tool-call"
-        : "assistant";
     card.className = `msg-card ${kind}`;
+    const isToolCallMsg = kind === "tool-call";
+    const hidden = Boolean(msg._hidden);
+    if (hiddenKinds.has(kind)) return card;
 
     const head = document.createElement("div");
     head.className = "msg-header";
@@ -666,6 +712,16 @@ function renderMessageCard(msg, msgIndex) {
         head.appendChild(createMessageActionButtons(msgIndex));
     }
     card.appendChild(head);
+
+    if (hidden) {
+        card.classList.add("hidden-msg");
+        const note = document.createElement("div");
+        note.className = "msg-hidden-note";
+        note.textContent = "Content hidden";
+        card.appendChild(note);
+        chatArea.appendChild(card);
+        return card;
+    }
 
     if (msg._reasoning) {
         const det = document.createElement("details");
@@ -1577,6 +1633,12 @@ function bindEvents() {
     });
     document.getElementById("btn-compact").addEventListener("click", compactActiveSession);
     ctxMeter.addEventListener("click", compactActiveSession);
+
+    chatFilter.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-kind]");
+        if (btn) toggleKindHidden(btn.dataset.kind);
+    });
+    syncChatFilterButtons();
 
     document.getElementById("btn-clear-chat").addEventListener("click", () => {
         if (state.activeController) state.activeController.abort();

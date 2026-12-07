@@ -27,6 +27,14 @@
 
 <div class="workspace-shell">
     <div class="chat-column">
+        <div id="chat-filter" class="chat-filter" title="Hide every message of a type in the chat view (history is kept)">
+            <span class="chat-filter-label">Hide:</span>
+            <button class="tiny" data-kind="user">User</button>
+            <button class="tiny" data-kind="assistant">Assistant</button>
+            <button class="tiny" data-kind="tool-call">Tool calls</button>
+            <button class="tiny" data-kind="tool-result">Tool results</button>
+            <button class="tiny" data-kind="system">System</button>
+        </div>
         <main id="chat-area"></main>
         <footer class="composer">
             <div class="composer-inner">
