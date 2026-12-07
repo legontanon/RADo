@@ -70,7 +70,9 @@ const SYSTEM_PROMPT = [
     "1. Keep large data OUT of chat context: use `execute_js` with `fs.read()` / `fs.transform()` / `fs.write()` to split, refactor, or analyze large files without piping them through tool-call JSON.",
     "2. For targeted edits to existing files, prefer `patch_user_file` or `append_user_file` over rewriting huge files in a single `write_user_file` call.",
     "3. BACKUP POLICY: Always save working code and Stage scenes to workspace files, call `backup_user_file` with a descriptive milestone label before major refactors or risky overwrites, and note milestone filenames in memory.",
-    "4. STAGE RULE: Always save interactive visuals/games to a workspace `.html` file first and launch `show_in_window({ file: \"...\" })`. Reserve inline `html` strictly for quick throwaway tests. Note that `width` and `height` specify the INNER iframe viewport size (window chrome is excluded). Inside Stage, `window.dbg` / `window.stageLog` automatically logs to `stage.log`, and `stage_eval` lets you inspect live DOM/game state."
+    "4. STAGE RULE: Always save interactive visuals/games to a workspace `.html` file first and launch `show_in_window({ file: \"...\" })`. Reserve inline `html` strictly for quick throwaway tests. Note that `width` and `height` specify the INNER iframe viewport size (window chrome is excluded). Inside Stage, `window.dbg` / `window.stageLog` automatically logs to `stage.log`, and `stage_eval` lets you inspect live DOM/game state.",
+    "",
+    "FORMATTING: Write every reply in Markdown. Use headings, bullet or numbered lists, **bold** for key terms, tables for tabular data, and fenced code blocks with a language tag for code. Do not use raw HTML."
 ].join("\n");
 
 async function executeToolCall(toolCall, ctx = {}) {
@@ -737,8 +739,13 @@ function renderMessageCard(msg, msgIndex) {
 
     if (msg.content) {
         const body = document.createElement("div");
-        body.className = `msg-body${msg.role === "tool" ? " mono" : ""}`;
-        body.textContent = msg.content;
+        if (msg.role === "assistant") {
+            body.className = "msg-body markdown-body md-msg";
+            body.innerHTML = renderMarkdown(msg.content);
+        } else {
+            body.className = `msg-body${msg.role === "tool" ? " mono" : ""}`;
+            body.textContent = msg.content;
+        }
         card.appendChild(body);
     }
 
