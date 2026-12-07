@@ -10,7 +10,7 @@ import {
     renameFileInDB,
     deleteFileFromDB,
     backupFileInDB
-} from "./client_core.js";
+} from "../client_core.js";
 
 async function handleSandboxFsRpc(op, payload = {}) {
     switch (op) {

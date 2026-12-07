@@ -9,7 +9,7 @@ import {
     renameFileInDB,
     deleteFileFromDB,
     backupFileInDB
-} from "./client_core.js";
+} from "../client_core.js";
 
 export const schemas = [
     {

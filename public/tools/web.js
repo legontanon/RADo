@@ -1,5 +1,5 @@
 // Autonomous client tool collection: web_search & web_fetch via middleman.py.
-import { apiJson } from "./client_core.js";
+import { apiJson } from "../client_core.js";
 
 export const schemas = [
     {

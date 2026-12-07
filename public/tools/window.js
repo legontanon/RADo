@@ -7,7 +7,7 @@ import {
     getFileByName,
     writeTextFileToDB,
     bringToFront
-} from "./client_core.js";
+} from "../client_core.js";
 
 export const STAGE_LOG_FILE = "stage.log";
 const STAGE_LOG_MAX_LINES = 2000;
