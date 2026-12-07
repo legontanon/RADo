@@ -54,6 +54,8 @@ button.danger { background: rgba(239, 83, 80, 0.14); border-color: rgba(239, 83,
 button.danger:hover:not(:disabled) { background: rgba(239, 83, 80, 0.28); }
 button.tiny { font-size: 11px; padding: 2px 6px; border-radius: 4px; }
 button.active-toggle { border-color: var(--accent); color: #9ec0ff; background: rgba(79, 140, 255, 0.14); }
+a.header-link { font-size: 12px; color: var(--text); padding: 5px 10px; text-decoration: none; border: 1px solid transparent; border-radius: 6px; }
+a.header-link:hover { border-color: var(--border); background: var(--panel-2); }
 
 input[type="text"], input[type="number"], textarea {
 font-family: inherit;
