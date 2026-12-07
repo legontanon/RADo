@@ -76,7 +76,7 @@ export const schemas = [
         type: "function",
         function: {
             name: "sed_user_file",
-            description: "Sed-style editor for a workspace file. Applies ops in order; line numbers are 1-based and refer to the file as already edited by earlier ops. Defaults to dry_run=true, which returns a unified diff without writing. Call again with dry_run=false to apply. Ops: substitute (regex pattern, Python re replacement syntax such as \\1, optional global, ignore_case, start_line/end_line), delete (start_line, optional end_line), replace (start_line, text), insert (after_line 0..N, text).",
+            description: "Sed-style editor for a workspace file. Applies ops in order; line numbers are 1-based and refer to the file as already edited by earlier ops. Defaults to dry_run=true, which returns a unified diff without writing. Call again with dry_run=false to apply. Ops: print (start_line/end_line optional, default whole file; returns the lines numbered, does not change the file), substitute (regex pattern, Python re replacement syntax such as \\1, optional global, ignore_case, start_line/end_line), delete (start_line, optional end_line), replace (start_line, text), insert (after_line 0..N, text).",
             parameters: {
                 type: "object",
                 properties: {
@@ -86,7 +86,7 @@ export const schemas = [
                         items: {
                             type: "object",
                             properties: {
-                                op: { type: "string", enum: ["substitute", "delete", "replace", "insert"] },
+                                op: { type: "string", enum: ["print", "substitute", "delete", "replace", "insert"] },
                                 pattern: { type: "string" },
                                 replacement: { type: "string" },
                                 global: { type: "boolean" },
@@ -204,13 +204,17 @@ export const handlers = {
         if (!Array.isArray(args.ops)) return "Error: `ops` must be an array.";
         const dryRun = args.dry_run !== false;
         const res = await sedFileInDB(args.name.trim(), args.ops, dryRun);
-        if (!res.dry_run) await ctx.syncFiles?.();
-        if (!res.changed) return `No changes to "${res.name}" (${res.ops_applied} op(s) applied).`;
-        const header = res.dry_run
-            ? `Dry run for "${res.name}" (${res.ops_applied} op(s)); nothing written. Call again with dry_run=false to apply.`
-            : `Applied ${res.ops_applied} op(s) to "${res.name}" (${formatBytes(res.size)}).`;
-        const truncated = res.diff_truncated ? "\n[diff truncated]" : "";
-        return `${header}\n${res.diff}${truncated}`;
+        if (!res.dry_run && res.changed) await ctx.syncFiles?.();
+        const parts = [];
+        if (res.printed) parts.push(`${res.printed}${res.printed_truncated ? "[printed output truncated]\n" : ""}`);
+        if (!res.changed) {
+            parts.push(`No changes to "${res.name}" (${res.ops_applied} op(s) applied).`);
+        } else {
+            parts.push(res.dry_run
+                ? `Dry run for "${res.name}" (${res.ops_applied} op(s)); nothing written. Call again with dry_run=false to apply.\n${res.diff}${res.diff_truncated ? "\n[diff truncated]" : ""}`
+                : `Applied ${res.ops_applied} op(s) to "${res.name}" (${formatBytes(res.size)}).`);
+        }
+        return parts.join("\n");
     },
 
     async append_user_file(args, ctx) {

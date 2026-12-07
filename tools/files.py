@@ -133,15 +133,23 @@ def _text_lines(text: str, i: int) -> list[str]:
     return text.splitlines(keepends=True)
 
 
-def apply_sed_ops(text: str, ops: list) -> str:
-    """Apply sed-style ops in order. Line numbers are 1-based and refer to the file as edited so far."""
+def apply_sed_ops(text: str, ops: list) -> tuple[str, str]:
+    """Apply sed-style ops in order. Line numbers are 1-based and refer to the file as edited so far.
+
+    Returns (updated_text, printed), where printed holds the output of any `print` ops.
+    """
     lines = text.splitlines(keepends=True)
+    printed: list[str] = []
     for i, op in enumerate(ops, 1):
         if not isinstance(op, dict):
             raise ValueError(f"Op #{i} must be an object.")
         kind = op.get("op")
 
-        if kind == "substitute":
+        if kind == "print":
+            start, end = _line_range(op, len(lines), i, default_all=True)
+            printed.extend(f"{n}: {lines[n - 1].rstrip('\n')}\n" for n in range(start, end + 1))
+
+        elif kind == "substitute":
             pattern = op.get("pattern")
             replacement = op.get("replacement")
             if not isinstance(pattern, str) or not pattern:
@@ -175,8 +183,8 @@ def apply_sed_ops(text: str, ops: list) -> str:
             lines[after:after] = new_lines
 
         else:
-            raise ValueError(f"Op #{i}: unknown op '{kind}'. Use substitute, delete, replace, or insert.")
-    return "".join(lines)
+            raise ValueError(f"Op #{i}: unknown op '{kind}'. Use print, substitute, delete, replace, or insert.")
+    return "".join(lines), "".join(printed)
 
 
 def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
@@ -336,7 +344,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         if not target.exists():
             raise FileNotFoundError(f"File '{name}' not found.")
         orig = target.read_text(encoding="utf-8", errors="replace")
-        updated = apply_sed_ops(orig, ops)
+        updated, printed = apply_sed_ops(orig, ops)
         changed = updated != orig
         diff = "".join(difflib.unified_diff(
             orig.splitlines(keepends=True),
@@ -354,6 +362,8 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
             "ops_applied": len(ops),
             "diff": diff[:20000],
             "diff_truncated": len(diff) > 20000,
+            "printed": printed[:20000],
+            "printed_truncated": len(printed) > 20000,
             "size": st.st_size,
             "updatedAt": int(st.st_mtime * 1000),
         })
