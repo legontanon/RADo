@@ -54,6 +54,9 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | GET | `/api/tasks/result` | Poll a task. Query: `id`. Returns `{status: "running"}` until finished, then `{status: "finished", ok, exit_code, timed_out, error, duration_ms, stdout, stderr, ...}`. `404` for unknown ids. |
 | POST | `/api/web/fetch` | Fetch a public URL as text. Body: `{url, max_chars, raw}`. Requires `X-RADo-Client: 1`. |
 | POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. Requires `X-RADo-Client: 1`. |
+| GET | `/api/schedules` | List schedules from `schedules.json` with `next_run`, `last_run`, per-entry `error`, and `queued` count. |
+| GET | `/api/schedules/runs` | Recent run records, newest last. Query: `limit` (default 50). |
+| POST | `/api/schedules/run` | Queue a schedule to run now. Body: `{name}`. Returns `202`. Disabled or invalid schedules are recorded as failed runs. Requires `X-RADo-Client: 1`. |
 | any | `/v1/*` | Streaming reverse proxy to llama-server. |
 
 All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
@@ -65,6 +68,26 @@ All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does thi
 - **Static files:** `.py` files, dotfiles, and paths outside `--static-dir` are never served.
 - **CORS:** only localhost, `127.0.0.1`, and `::1` origins are allowed. `Origin: null` is rejected.
 - **Task sandbox (guardrail, not a hard boundary):** disabled unless the server is started with `--with-tasks`. `/api/tasks/run` runs each script in a background thread that starts a separate `python -B -E -s` child process with a minimal environment, a 30-120 s wall-clock timeout, CPU, memory (512 MB), file-size, and open-file rlimits, and a 64 KB output cap per stream. An audit hook inside the child allows reads and writes only inside the workspace (plus the Python install for imports), and blocks sockets, `ctypes`, and subprocesses. The `rado` helper module gives scripts jailed file read, write, append, patch, and delete, plus read-only `journalctl` for units in `--journal-units`. This does not isolate hostile code. Scripts run as the server user and can still exploit CPython-level escapes. Use a container or namespace sandbox for untrusted code.
+
+## Scheduler
+
+RADo runs LLM prompts on a cron schedule. The scheduler starts with the server, regardless of `--with-tasks`.
+
+Schedules live in `<workspace>/schedules.json`:
+
+```json
+{"schedules": [{"name": "daily-news", "cron": "0 8 * * *", "prompt": "...",
+                "output": "scheduler/out/daily-news.md", "enabled": true, "use_tools": false}]}
+```
+
+- `name`: unique, required. Letters, digits, `-`, `_`; starts with a letter or digit; up to 64 characters.
+- `cron`: five fields (minute hour day-of-month month day-of-week), with `*`, lists, ranges, and steps. Uses the server's local time.
+- `prompt`: sent as the user message to `/v1/chat/completions`.
+- `output`: workspace-relative path. Defaults to `scheduler/out/<name>.md`. Jailed like other workspace paths.
+- `enabled`: default `true`.
+- `use_tools`: default `false`. Gives the model `run_python_task`, but only when the server runs with `--with-tasks`.
+
+Each run is appended to `<workspace>/scheduler/runs.jsonl`. Runs execute one at a time in FIFO order, so overlapping slots queue. If a slot was missed while the server was down, the scheduler runs that schedule once at startup. It does not backfill older slots. Invalid entries are reported per entry in `GET /api/schedules` and do not stop the other schedules.
 
 ## Limits
 
@@ -106,6 +129,7 @@ tools/files.py     jailed workspace file API
 tools/web.py       web fetch and search API
 tools/tasks.py     task endpoints (/api/tasks/*)
 tools/task_runner.py  sandboxed child-process runner for tasks
+tools/scheduler.py cron scheduler for LLM prompts (/api/schedules/*)
 public/            browser UI (index.html, main.js, client_core.js, styles.css)
 public/tools/      client-side LLM tool modules
 ```

@@ -28,6 +28,7 @@ from tools import web as tool_web
 from tools import sysjournal as tool_sysjournal
 from tools import context_budget as tool_context_budget
 from tools import tasks as tool_tasks
+from tools import scheduler as tool_scheduler
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -50,6 +51,7 @@ TOOL_MODULES = [
     tool_web,
     tool_sysjournal,
     tool_tasks,
+    tool_scheduler,
 ]
 
 
@@ -336,6 +338,7 @@ def main():
     CONFIG["journal_units"] = [u.strip() for u in args.journal_units.split(",") if u.strip()]
     CONFIG["context_max_chars"] = max(0, args.context_max_chars)
     CONFIG["with_tasks"] = args.with_tasks
+    tool_scheduler.start(CONFIG)
 
     server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)
     banner = [
@@ -346,6 +349,7 @@ def main():
         f"  Journal    : {', '.join(CONFIG['journal_units'])}",
         f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}",
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
+        f"  Scheduler  : {tool_scheduler.describe()}",
         f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}",
     ]
     syslog_on = setup_syslog()
