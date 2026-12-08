@@ -706,24 +706,28 @@ function renderMessageCard(msg, msgIndex) {
     const card = document.createElement("div");
     card.className = `msg-card ${kind}`;
     const isToolCallMsg = kind === "tool-call";
-    const hidden = Boolean(msg._hidden);
-    if (hiddenKinds.has(kind)) return card;
-
-    const head = document.createElement("div");
-    head.className = "msg-header";
-    const role = document.createElement("span");
-    role.className = "msg-role";
-    role.textContent = msg.role === "user" ? "You"
+    const roleLabel = msg.role === "user" ? "You"
         : msg.role === "tool" ? `Tool Result (${msg._toolName || msg.tool_call_id || "tool"})`
         : isToolCallMsg ? "RADo · Tool Call"
         : "RADo";
-    head.appendChild(role);
-    if (Number.isInteger(msgIndex)) {
-        head.appendChild(createMessageActionButtons(msgIndex));
-    }
-    card.appendChild(head);
+    const hidden = Boolean(msg._hidden);
+    if (hiddenKinds.has(kind)) return card;
+
+    const appendHeader = (target, label, withActions = true) => {
+        const head = document.createElement("div");
+        head.className = "msg-header";
+        const role = document.createElement("span");
+        role.className = "msg-role";
+        role.textContent = label;
+        head.appendChild(role);
+        if (withActions && Number.isInteger(msgIndex)) {
+            head.appendChild(createMessageActionButtons(msgIndex));
+        }
+        target.appendChild(head);
+    };
 
     if (hidden) {
+        appendHeader(card, roleLabel);
         card.classList.add("hidden-msg");
         const note = document.createElement("div");
         note.className = "msg-hidden-note";
@@ -739,7 +743,7 @@ function renderMessageCard(msg, msgIndex) {
         chatArea.appendChild(det);
     }
 
-    if (msg.content) {
+    const appendContent = (target) => {
         const body = document.createElement("div");
         if (msg.role === "assistant") {
             body.className = "msg-body content-body markdown-body md-msg";
@@ -748,20 +752,37 @@ function renderMessageCard(msg, msgIndex) {
             body.className = `msg-body${msg.role === "tool" ? " mono" : ""}`;
             body.textContent = msg.content;
         }
-        card.appendChild(body);
-    }
+        target.appendChild(body);
+    };
 
-    if (isToolCallMsg) {
+    const appendToolCalls = (target) => {
         const pre = document.createElement("div");
         pre.className = "msg-body mono";
-        pre.style.marginTop = msg.content ? "8px" : "0";
         pre.textContent = msg.tool_calls.map((tc) => {
             let pretty = tc.function?.arguments || "";
             try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch {}
             return `${tc.function?.name || "tool"}(${pretty})`;
         }).join("\n\n");
-        card.appendChild(pre);
+        target.appendChild(pre);
+    };
+
+    if (isToolCallMsg && msg.content) {
+        const responseCard = document.createElement("div");
+        responseCard.className = "msg-card assistant";
+        if (!hiddenKinds.has("assistant")) {
+            appendHeader(responseCard, "RADo", false);
+            appendContent(responseCard);
+            chatArea.appendChild(responseCard);
+        }
+        appendHeader(card, "RADo · Tool Call");
+        appendToolCalls(card);
+        chatArea.appendChild(card);
+        return card;
     }
+
+    appendHeader(card, roleLabel);
+    if (msg.content) appendContent(card);
+    if (isToolCallMsg) appendToolCalls(card);
 
     chatArea.appendChild(card);
     return card;
