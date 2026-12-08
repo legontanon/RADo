@@ -119,7 +119,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         if path.startswith("/v1/"):
             return self.proxy_llama()
         if path == "/api/info":
-            return self.send_json(200, {"ok": True, "yolo": False})
+            return self.send_json(200, {"ok": True, "yolo": False, "features": {"tasks": bool(CONFIG.get("with_tasks"))}})
 
         try:
             for mod in TOOL_MODULES:

@@ -1,0 +1,4 @@
+- [ ] Enable the LLM to invoke tasks
+- [ ] Have the LLM inside test it
+- [ ] Write server-side chats (to be scheduled)
+- [ ] Write the scheduler for SSC
