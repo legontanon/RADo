@@ -298,7 +298,8 @@ def _execute_job(job: dict, config: dict) -> None:
               "started_at": datetime.datetime.now().isoformat(timespec="seconds")}
     try:
         sched = next((e for e in read_schedules(ws) if e["name"] == name), None)
-        if sched is None or sched["error"] or not sched["enabled"]:
+        # A manual run is an explicit authorization, so it may start a disabled schedule.
+        if sched is None or sched["error"] or (not sched["enabled"] and job["trigger"] != "manual"):
             raise RuntimeError("schedule is missing, invalid, or disabled")
         log.info("RADo scheduler: running %s (%s)", name, job["trigger"])
         text, tool_calls = run_chat(sched, config)
@@ -457,7 +458,7 @@ def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
 
 
 def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
-    if path != "/api/schedules/run":
+    if path != "/api/schedules/run-now":
         return False
     body = handler.read_json_body()
     name = body.get("name")

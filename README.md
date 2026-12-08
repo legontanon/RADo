@@ -56,7 +56,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. Requires `X-RADo-Client: 1`. |
 | GET | `/api/schedules` | List schedules from `schedules.json` with `next_run`, `last_run`, per-entry `error`, and `queued` count. |
 | GET | `/api/schedules/runs` | Recent run records, newest last. Query: `limit` (default 50). |
-| POST | `/api/schedules/run` | Queue a schedule to run now. Body: `{name}`. Returns `202`. Disabled or invalid schedules are recorded as failed runs. Requires `X-RADo-Client: 1`. |
+| POST | `/api/schedules/run-now` | Queue a schedule to run now, including a disabled one (manual runs are authorized). Body: `{name}`. Returns `202`. Invalid schedules are rejected. Requires `X-RADo-Client: 1`. |
 | any | `/v1/*` | Streaming reverse proxy to llama-server. |
 
 All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
@@ -87,7 +87,7 @@ Schedules live in `<workspace>/schedules.json`:
 - `enabled`: default `true`.
 - `use_tools`: default `false`. Gives the model `run_python_task`, but only when the server runs with `--with-tasks`.
 
-Each run is appended to `<workspace>/scheduler/runs.jsonl`. Runs execute one at a time in FIFO order, so overlapping slots queue. If a slot was missed while the server was down, the scheduler runs that schedule once at startup. It does not backfill older slots. Invalid entries are reported per entry in `GET /api/schedules` and do not stop the other schedules.
+Cron fields use the server's local time zone. Disabled schedules do not fire from cron, but `POST /api/schedules/run-now` can still run them. Each run is appended to `<workspace>/scheduler/runs.jsonl`. Runs execute one at a time in FIFO order, so overlapping slots queue. If a slot was missed while the server was down, the scheduler runs that schedule once at startup. It does not backfill older slots. Invalid entries are reported per entry in `GET /api/schedules` and do not stop the other schedules.
 
 ## Limits
 
