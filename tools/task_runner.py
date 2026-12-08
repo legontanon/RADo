@@ -139,7 +139,7 @@ def _files_delete(name: str) -> None:
     _jail(name).unlink()
 
 
-def _journal_read(unit: str = None, lines: int = 200, since: str = "", priority: str = "", grep: str = "") -> str:
+def _journal_read(unit: str = None, lines: int = 200, since: str = "", priority: str = "", grep: str = "") -> list[str]:
     allowed = [u for u in os.environ.get("RADO_JOURNAL_UNITS", "").split(",") if u]
     unit = unit or (allowed[0] if allowed else "")
     if unit not in allowed:
@@ -150,7 +150,7 @@ def _journal_read(unit: str = None, lines: int = 200, since: str = "", priority:
         rows = tool_sysjournal.read_journal(unit, since, priority, grep)
     finally:
         _helper_state["journal"] = False
-    return "\n".join(rows[-count:])
+    return rows[-count:]
 
 
 def _build_rado_module() -> types.ModuleType:
