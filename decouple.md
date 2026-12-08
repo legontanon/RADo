@@ -25,8 +25,8 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 
 ### 1. Safety net
 
-- [ ] Add a smoke script (stdlib only) that starts the server and checks: `GET /api/info` works, `../` traversal returns 403, `.py` files and dotfiles are not served, `POST /api/*` without `X-RADo-Client: 1` returns 403.
-- [ ] Confirm `python3 -m py_compile rado.py tools/*.py` and `python3 rado.py --help` pass.
+- [x] Add `smoke_test.py` (stdlib only, run with `python3 smoke_test.py`). It starts a throwaway server and checks static rules, CSRF header, CORS, workspace jail (including symlink escape), patch safety, and the SSRF guard.
+- [x] It also runs `py_compile`, `rado.py --help`, and checks that every relative import in `public/**/*.js` resolves and parses (`node --check`), which guards the `main.js` split.
 
 ### 2. Split `public/main.js` (no behavior change)
 
@@ -73,3 +73,4 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 | Date | Step | Notes |
 | --- | --- | --- |
 | 2026-12-08 | Plan created | Analysis only, no code changed. |
+| 2026-12-08 | Step 1 done | `smoke_test.py` added; all 33 checks pass on the baseline. |
