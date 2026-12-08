@@ -26,6 +26,10 @@ _Last updated: 2026-12-07 (post-service-migration)_
     "Modules" even when tasks are disabled — slightly misleading.
 - **Fix:** restarted with `--with-tasks` under the new rado.service. User's choice: keep the
   flag disabled by default in the repo's unit file (opt-in per deployment).
+- **Follow-up:** `run_python_task` is now exposed to the LLM only when `--with-tasks` is set
+  (`/api/info` → `features.tasks`). End-to-end run verified by the in-app LLM. The audit hook
+  blocked stdlib `mimetypes` reads of `/etc/mime.types`; fixed in `tools/task_runner.py` by
+  disabling `mimetypes.knownfiles` before the hook is installed.
 
 ## Resolved
 

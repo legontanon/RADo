@@ -175,6 +175,10 @@ def main() -> None:
     resource.setrlimit(resource.RLIMIT_NOFILE, (OPEN_FILES_LIMIT, OPEN_FILES_LIMIT))
 
     sys.modules["rado"] = _build_rado_module()
+    # Stop stdlib mimetypes from reading system files (e.g. /etc/mime.types), which the audit hook would block.
+    import mimetypes
+    mimetypes.knownfiles = []
+    mimetypes.init([])
     sys.addaudithook(_audit_hook)
     sys.argv = [script]
     runpy.run_path(script, run_name="__main__")
