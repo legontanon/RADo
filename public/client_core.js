@@ -12,6 +12,7 @@ export const KEYS = {
     legacyHistory: "rado_chat_history_v1",
     explorerOpen: "rado_explorer_open_v1",
     treeCollapse: "rado_tree_collapse_v1",
+    explorerDotFiles: "rado_explorer_dot_files_v1",
     logConfig: "rado_log_config_v1",
     hiddenKinds: "rado_hidden_kinds_v1"
 };
@@ -232,6 +233,11 @@ export async function getAllFiles() {
     return Array.isArray(data.files) ? data.files : [];
 }
 
+export async function getAllDirectories() {
+    const data = await apiJson("/api/files/directories");
+    return Array.isArray(data.directories) ? data.directories : [];
+}
+
 // EventSource reconnects automatically after errors, so this only needs to be opened once.
 export function watchWorkspaceFiles(onChange) {
     const source = new EventSource(apiUrl("/api/files/events"));
@@ -286,6 +292,14 @@ export async function writeTextFileToDB(name, content, type) {
     });
     log.storage.debug("Wrote text file", record.name, record.size);
     return record;
+}
+
+export async function createDirectoryInDB(name) {
+    return await apiJson("/api/files/mkdir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+    });
 }
 
 export async function patchFileInDB(name, find, replace, replaceAll = false) {

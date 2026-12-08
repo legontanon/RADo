@@ -11,6 +11,8 @@ import {
     isHtmlFileName,
     getApiBase,
     getAllFiles,
+    getAllDirectories,
+    createDirectoryInDB,
     writeTextFileToDB,
     renameFileInDB,
     deleteFileFromDB
@@ -25,6 +27,9 @@ const btnExplorer = document.getElementById("btn-explorer");
 let treeCollapse = readJsonStorage(KEYS.treeCollapse, {});
 if (!treeCollapse || typeof treeCollapse !== "object") treeCollapse = {};
 let creatingNewFile = false;
+let creatingNewDirectory = false;
+let showDotFiles = readJsonStorage(KEYS.explorerDotFiles, false) === true;
+let cachedDirectories = [];
 
 const noop = () => {};
 let hooks = {
@@ -41,7 +46,17 @@ export function startNewEmptyFileFlow() {
     setExplorerOpen(true);
     treeCollapse["root:files"] = false;
     writeJsonStorage(KEYS.treeCollapse, treeCollapse);
+    creatingNewDirectory = false;
     creatingNewFile = true;
+    renderExplorerTree();
+}
+
+function startNewDirectoryFlow() {
+    setExplorerOpen(true);
+    treeCollapse["root:files"] = false;
+    writeJsonStorage(KEYS.treeCollapse, treeCollapse);
+    creatingNewFile = false;
+    creatingNewDirectory = true;
     renderExplorerTree();
 }
 
@@ -86,8 +101,16 @@ function promptInlineRename(rowEl, currentVal, onCommit) {
     input.addEventListener("blur", () => finish(true));
 }
 
-function buildFileHierarchy(files) {
+function buildFileHierarchy(files, directories) {
     const root = { folders: new Map(), files: [] };
+    for (const dir of directories) {
+        const parts = dir.split("/");
+        let node = root;
+        for (const part of parts) {
+            if (!node.folders.has(part)) node.folders.set(part, { folders: new Map(), files: [] });
+            node = node.folders.get(part);
+        }
+    }
     for (const f of files) {
         const parts = f.name.split("/");
         let node = root;
@@ -99,6 +122,10 @@ function buildFileHierarchy(files) {
         node.files.push({ ...f, leaf: parts[parts.length - 1] });
     }
     return root;
+}
+
+function isDotPath(path) {
+    return path.split("/").some((part) => part.startsWith("."));
 }
 
 export function renderExplorerTree() {
@@ -211,7 +238,9 @@ export function renderExplorerTree() {
     filesSec.className = "tree-section";
     const filesHead = document.createElement("div");
     filesHead.className = "tree-section-head";
-    filesHead.innerHTML = `<span class="left"><span>${isCollapsed("root:files") ? "▸" : "▾"}</span><span>Files (${state.cachedFiles.length})</span></span>`;
+    const visibleFiles = showDotFiles ? state.cachedFiles : state.cachedFiles.filter((file) => !isDotPath(file.name));
+    const visibleDirectories = showDotFiles ? cachedDirectories : cachedDirectories.filter((dir) => !isDotPath(dir));
+    filesHead.innerHTML = `<span class="left"><span>${isCollapsed("root:files") ? "▸" : "▾"}</span><span>Files (${visibleFiles.length})</span></span>`;
     const filesHeadActs = document.createElement("div");
     filesHeadActs.style.cssText = "display:flex;gap:4px;";
     const btnNewFile = document.createElement("button");
@@ -219,12 +248,27 @@ export function renderExplorerTree() {
     btnNewFile.textContent = "+ New";
     btnNewFile.title = "Create empty text file to paste into";
     btnNewFile.onclick = (e) => { e.stopPropagation(); startNewEmptyFileFlow(); };
+    const btnNewDir = document.createElement("button");
+    btnNewDir.className = "tiny";
+    btnNewDir.textContent = "+ Dir";
+    btnNewDir.title = "Create a workspace directory";
+    btnNewDir.onclick = (e) => { e.stopPropagation(); startNewDirectoryFlow(); };
     const btnUp = document.createElement("button");
     btnUp.className = "tiny";
     btnUp.textContent = "↑";
     btnUp.title = "Upload Files";
     btnUp.onclick = (e) => { e.stopPropagation(); hooks.onUploadRequest(); };
-    filesHeadActs.append(btnNewFile, btnUp);
+    const btnDotFiles = document.createElement("button");
+    btnDotFiles.className = `tiny${showDotFiles ? " active-toggle" : ""}`;
+    btnDotFiles.textContent = showDotFiles ? "Hide dot-files" : "Show dot-files";
+    btnDotFiles.title = showDotFiles ? "Hide dot-files in the workspace explorer" : "Show dot-files in the workspace explorer";
+    btnDotFiles.onclick = (e) => {
+        e.stopPropagation();
+        showDotFiles = !showDotFiles;
+        writeJsonStorage(KEYS.explorerDotFiles, showDotFiles);
+        renderExplorerTree();
+    };
+    filesHeadActs.append(btnNewFile, btnNewDir, btnUp, btnDotFiles);
     filesHead.appendChild(filesHeadActs);
     filesHead.onclick = () => toggleCollapse("root:files");
     filesSec.appendChild(filesHead);
@@ -280,6 +324,52 @@ export function renderExplorerTree() {
             setTimeout(() => nameInput.focus(), 10);
         }
 
+        if (creatingNewDirectory) {
+            const newRow = document.createElement("div");
+            newRow.className = "tree-row";
+            newRow.style.cursor = "default";
+            const nameInput = document.createElement("input");
+            nameInput.type = "text";
+            nameInput.placeholder = "directory name";
+            nameInput.style.cssText = "flex:1;min-width:0;font-size:12px;padding:3px 6px;";
+
+            const commitCreate = async () => {
+                const name = nameInput.value.trim();
+                if (!name) {
+                    creatingNewDirectory = false;
+                    renderExplorerTree();
+                    return;
+                }
+                creatingNewDirectory = false;
+                try {
+                    await createDirectoryInDB(name);
+                    await syncAllFileViews();
+                } catch (err) {
+                    hooks.onError(`Create directory failed: ${err.message}`);
+                    renderExplorerTree();
+                }
+            };
+
+            const btnOk = document.createElement("button");
+            btnOk.className = "tiny primary";
+            btnOk.textContent = "✓";
+            btnOk.onclick = (e) => { e.stopPropagation(); commitCreate(); };
+
+            const btnCancel = document.createElement("button");
+            btnCancel.className = "tiny";
+            btnCancel.textContent = "×";
+            btnCancel.onclick = (e) => { e.stopPropagation(); creatingNewDirectory = false; renderExplorerTree(); };
+
+            nameInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") { e.preventDefault(); commitCreate(); }
+                else if (e.key === "Escape") { creatingNewDirectory = false; renderExplorerTree(); }
+            });
+
+            newRow.append(nameInput, btnOk, btnCancel);
+            body.appendChild(newRow);
+            setTimeout(() => nameInput.focus(), 10);
+        }
+
         if (state.middlemanOffline) {
             const off = document.createElement("div");
             off.className = "offline-banner";
@@ -290,13 +380,13 @@ export function renderExplorerTree() {
             btnRetry.onclick = () => syncAllFileViews();
             off.appendChild(btnRetry);
             body.appendChild(off);
-        } else if (!state.cachedFiles.length) {
+        } else if (!visibleFiles.length && !visibleDirectories.length) {
             const empty = document.createElement("div");
             empty.style.cssText = "padding:6px;font-size:11.5px;color:var(--muted);";
-            empty.textContent = "No files in workspace yet.";
+            empty.textContent = showDotFiles ? "No files or directories in workspace yet." : "No visible files or directories. Show dot-files to reveal hidden items.";
             body.appendChild(empty);
         } else {
-            const tree = buildFileHierarchy(state.cachedFiles);
+            const tree = buildFileHierarchy(visibleFiles, visibleDirectories);
             const renderDir = (node, prefix, depth) => {
                 const folders = Array.from(node.folders.keys()).sort();
                 for (const fname of folders) {
@@ -457,7 +547,7 @@ export function renderExplorerTree() {
 // Reloads the workspace file list, then refreshes the explorer and any other file view (via onFilesSynced).
 export async function syncAllFileViews() {
     try {
-        state.cachedFiles = await getAllFiles();
+        [state.cachedFiles, cachedDirectories] = await Promise.all([getAllFiles(), getAllDirectories()]);
         state.middlemanOffline = false;
     } catch (err) {
         state.middlemanOffline = true;

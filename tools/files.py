@@ -104,6 +104,19 @@ def list_workspace_files(workspace: Path) -> list:
     return items
 
 
+def list_workspace_directories(workspace: Path) -> list[str]:
+    root = workspace.resolve()
+    directories = []
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = [
+            name for name in dirnames
+            if name not in (".git", "__pycache__") and not (Path(dirpath) / name).is_symlink()
+        ]
+        for dirname in dirnames:
+            directories.append((Path(dirpath) / dirname).relative_to(root).as_posix())
+    return sorted(directories)
+
+
 # =============================================================================
 # AUTONOMOUS ROUTE DISPATCH (called by middleman.py)
 # =============================================================================
@@ -193,10 +206,12 @@ def apply_sed_ops(text: str, ops: list) -> tuple[str, str]:
 
 
 def workspace_fingerprint(workspace: Path) -> str:
-    """Hash of the file listing (name, size, mtime); changes whenever a file is added, removed, or edited."""
+    """Hash of workspace files and directories; changes whenever either listing changes."""
     h = hashlib.sha256()
     for item in list_workspace_files(workspace):
-        h.update(f"{item['name']}\0{item['size']}\0{item['updatedAt']}\n".encode("utf-8"))
+        h.update(f"file\0{item['name']}\0{item['size']}\0{item['updatedAt']}\n".encode("utf-8"))
+    for directory in list_workspace_directories(workspace):
+        h.update(f"dir\0{directory}\n".encode("utf-8"))
     return h.hexdigest()
 
 
@@ -232,6 +247,10 @@ def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
     ws = config["workspace"]
     if path == "/api/files":
         handler.send_json(200, {"files": list_workspace_files(ws)})
+        return True
+
+    if path == "/api/files/directories":
+        handler.send_json(200, {"directories": list_workspace_directories(ws)})
         return True
 
     if path == "/api/files/events":
@@ -346,6 +365,19 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
             "type": body.get("type") or guess_mime(target.name),
             "updatedAt": int(st.st_mtime * 1000),
         })
+        return True
+
+    if path == "/api/files/mkdir":
+        body = handler.read_json_body()
+        name = body.get("name", "")
+        target = resolve_jailed_path(ws, name, allow_dir=True)
+        if target.exists():
+            raise ValueError(f"Directory '{name}' already exists.")
+        try:
+            target.mkdir(parents=True, exist_ok=False)
+        except (FileExistsError, NotADirectoryError) as exc:
+            raise ValueError(f"Directory '{name}' already exists or its parent is not a directory.") from exc
+        handler.send_json(200, {"name": rel_posix(ws, target)})
         return True
 
     if path == "/api/files/patch":
