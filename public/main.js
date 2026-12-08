@@ -740,6 +740,8 @@ function buildApiMessages(sess) {
     return apiMsgs;
 }
 
+const MAX_TURNS = 40;
+
 async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, renderToMainUI = true } = {}) {
     const userMsg = { role: "user", content: userText };
     sess.messages.push(userMsg);
@@ -818,7 +820,12 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
             log.chat.warn(`Agent loop ended on turn ${turn + 1}/${maxTurns}: no tool calls`, { finishReason: res.finishReason, contentChars: finalReply.length });
             break;
         }
-        if (turn === maxTurns - 1) log.chat.warn(`Agent loop hit maxTurns (${maxTurns}) while still calling tools`);
+        if (turn === maxTurns - 1) {
+            log.chat.warn(`Agent loop hit maxTurns (${maxTurns}) while still calling tools`);
+            if (renderToMainUI && sess.id === state.activeSessionId) {
+                appendSystemMessage(`Stopped after ${maxTurns} turns (turn limit). Send a message to continue.`, true);
+            }
+        }
     }
     renderExplorerTree();
     return finalReply;
@@ -835,7 +842,7 @@ async function processUserMessage(text) {
     try {
         await runAgentLoop(sess, text, {
             depth: 0,
-            maxTurns: 12,
+            maxTurns: MAX_TURNS,
             signal: controller.signal,
             renderToMainUI: true
         });
