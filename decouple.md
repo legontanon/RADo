@@ -36,7 +36,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 - [ ] `sessions.js`: session CRUD, compaction, undo, context meter
 - [ ] `chat_view.js`: message cards, streaming card, chat filters
 - [ ] `explorer.js`: explorer tree
-- [ ] `file_peek.js`: file peek view
+- [x] `file_peek.js`: file peek view (owns its DOM and state; talks to the app only through `initFilePeek` callbacks and a small query API)
 - [ ] `settings_modal.js`: settings modal and uploads
 - [ ] `main.js`: wiring, `bindEvents`, and `init()` only
 
@@ -76,3 +76,4 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 | 2026-12-08 | Plan created | Analysis only, no code changed. |
 | 2026-12-08 | Step 1 done | `smoke_test.py` added; all 33 checks pass on the baseline. |
 | 2026-12-08 | Step 2 started | Extracted `llm_stream.js` and `tool_registry.js`; `main.js` 1952 -> 1783 lines. |
+| 2026-12-08 | Step 2: file peek | Extracted `file_peek.js`; `main.js` 1783 -> 1609 lines. Explorer now queries peek via functions instead of reading its state. |

@@ -9,10 +9,7 @@ import {
     formatBytes,
     formatShortTime,
     isHtmlFileName,
-    isImageFile,
-    isTextFile,
     getApiBase,
-    apiJson,
     apiUrl,
     defaultEndpoint,
     getSettings,
@@ -21,7 +18,6 @@ import {
     saveLlmMemory,
     getAllFiles,
     watchWorkspaceFiles,
-    getFileByName,
     saveFileToDB,
     writeTextFileToDB,
     renameFileInDB,
@@ -33,10 +29,21 @@ import {
     bringToFront,
     makeWindowDraggable
 } from "./client_core.js";
-import { renderMarkdown, isMarkdownFileName } from "./markdown.js";
+import { renderMarkdown } from "./markdown.js";
 import { initTasksUI } from "./tasks_ui.js";
 import { callLlmStream } from "./llm_stream.js";
 import { getTools, getSystemPrompt, getToolHandler, loadServerFeatures } from "./tool_registry.js";
+import {
+    initFilePeek,
+    openFilePeek,
+    closeFilePeek,
+    getPeekFileName,
+    isPeekOpen,
+    bringPeekToFront,
+    getPeekElements,
+    renamePeekFile,
+    showLiveText
+} from "./file_peek.js";
 
 import * as stageTools from "./tools/window.js";
 
@@ -95,21 +102,6 @@ const stageTitle = document.getElementById("stage-title");
 const stageBody = document.getElementById("stage-body");
 const stageStatus = document.getElementById("stage-status");
 const stageDims = document.getElementById("stage-dims");
-
-const peekWindow = document.getElementById("peek-window");
-const peekHeader = document.getElementById("peek-header");
-const peekTitle = document.getElementById("peek-title");
-const peekBody = document.getElementById("peek-body");
-const peekPre = document.getElementById("peek-content-pre");
-const peekEditor = document.getElementById("peek-editor");
-const peekImage = document.getElementById("peek-image");
-const peekMeta = document.getElementById("peek-meta");
-const peekStatus = document.getElementById("peek-status");
-const btnPeekRun = document.getElementById("btn-peek-run");
-const btnPeekEdit = document.getElementById("btn-peek-edit");
-const btnPeekSave = document.getElementById("btn-peek-save");
-const btnPeekMd = document.getElementById("btn-peek-md");
-const peekMarkdown = document.getElementById("peek-markdown");
 
 const settingsModal = document.getElementById("settings-modal");
 const cfgEndpoint = document.getElementById("cfg-endpoint");
@@ -857,111 +849,7 @@ async function processUserMessage(text) {
 }
 
 // =========================================================================
-// 6. FILE PEEK WINDOW
-// =========================================================================
-const peekState = {
-    fileName: null,
-    editing: false,
-    isText: false,
-    isMarkdown: false,
-    showSource: false,
-    objectUrl: null
-};
-
-function clearPeekObjectUrl() {
-    if (peekState.objectUrl) {
-        URL.revokeObjectURL(peekState.objectUrl);
-        peekState.objectUrl = null;
-    }
-}
-
-async function openFilePeek(name, { edit = false } = {}) {
-    try {
-        const rec = await getFileByName(name);
-        if (!rec) {
-            appendSystemMessage(`File "${name}" not found.`, true);
-            return;
-        }
-        clearPeekObjectUrl();
-        peekState.fileName = rec.name;
-        peekState.editing = false;
-        peekState.isText = isTextFile(rec) || rec.size === 0 || edit;
-
-        peekTitle.textContent = rec.name;
-        peekMeta.textContent = `${formatBytes(rec.size)} · ${rec.type}`;
-        peekStatus.textContent = "";
-
-        peekPre.classList.add("hidden");
-        peekMarkdown.classList.add("hidden");
-        peekEditor.classList.add("hidden");
-        peekImage.classList.add("hidden");
-        btnPeekEdit.classList.add("hidden");
-        btnPeekSave.classList.add("hidden");
-        btnPeekMd.classList.add("hidden");
-        btnPeekRun.classList.toggle("hidden", !isHtmlFileName(rec.name));
-
-        if (isImageFile(rec) && !edit) {
-            peekState.objectUrl = URL.createObjectURL(rec.blob);
-            peekImage.src = peekState.objectUrl;
-            peekImage.classList.remove("hidden");
-        } else if (peekState.isText) {
-            const txt = await rec.blob.text();
-            peekPre.textContent = txt;
-            peekEditor.value = txt;
-            peekState.isMarkdown = isMarkdownFileName(rec.name);
-            peekState.showSource = false;
-            if (edit) {
-                peekState.editing = true;
-                peekEditor.classList.remove("hidden");
-                btnPeekSave.classList.remove("hidden");
-                btnPeekEdit.textContent = "View";
-                btnPeekEdit.classList.remove("hidden");
-                peekStatus.textContent = "Paste text and Save (Ctrl+S)";
-            } else {
-                showPeekTextView();
-                btnPeekEdit.textContent = "Edit";
-                btnPeekEdit.classList.remove("hidden");
-            }
-            btnPeekMd.classList.toggle("hidden", !peekState.isMarkdown);
-            btnPeekMd.textContent = "Source";
-        } else {
-            peekPre.textContent = `[Binary file: ${rec.name}, ${formatBytes(rec.size)}, ${rec.type}]`;
-            peekPre.classList.remove("hidden");
-        }
-
-        peekWindow.classList.remove("hidden");
-        bringToFront(peekWindow);
-        if (peekState.editing) setTimeout(() => peekEditor.focus(), 20);
-        renderExplorerTree();
-    } catch (err) {
-        appendSystemMessage(`Failed to open "${name}": ${err.message}`, true);
-    }
-}
-
-// Shows the read-only text view: rendered Markdown for .md files unless Source is toggled on.
-function showPeekTextView() {
-    const rendered = peekState.isMarkdown && !peekState.showSource;
-    if (rendered) peekMarkdown.innerHTML = renderMarkdown(peekEditor.value);
-    peekMarkdown.classList.toggle("hidden", !rendered);
-    peekPre.classList.toggle("hidden", rendered);
-    peekPre.textContent = peekEditor.value;
-}
-
-function closeFilePeek() {
-    clearPeekObjectUrl();
-    peekState.fileName = null;
-    peekState.editing = false;
-    peekState.isMarkdown = false;
-    peekState.showSource = false;
-    peekMarkdown.innerHTML = "";
-    peekPre.textContent = "";
-    peekEditor.value = "";
-    peekWindow.classList.add("hidden");
-    renderExplorerTree();
-}
-
-// =========================================================================
-// 7. RIGHT-HAND WORKSPACE EXPLORER TREE
+// 6. RIGHT-HAND WORKSPACE EXPLORER TREE
 // =========================================================================
 let treeCollapse = readJsonStorage(KEYS.treeCollapse, {});
 if (!treeCollapse || typeof treeCollapse !== "object") treeCollapse = {};
@@ -1246,7 +1134,7 @@ function renderExplorerTree() {
                 const sortedFiles = [...node.files].sort((a, b) => a.leaf.localeCompare(b.leaf));
                 for (const f of sortedFiles) {
                     const row = document.createElement("div");
-                    row.className = `tree-row${peekState.fileName === f.name && !peekWindow.classList.contains("hidden") ? " active" : ""}`;
+                    row.className = `tree-row${getPeekFileName() === f.name && isPeekOpen() ? " active" : ""}`;
                     row.style.paddingLeft = `${6 + depth * 12}px`;
 
                     const lbl = document.createElement("div");
@@ -1288,7 +1176,7 @@ function renderExplorerTree() {
                         promptInlineRename(row, f.name, async (next) => {
                             try {
                                 await renameFileInDB(f.name, next);
-                                if (peekState.fileName === f.name) peekState.fileName = next;
+                                renamePeekFile(f.name, next);
                                 await syncAllFileViews();
                             } catch (err) {
                                 appendSystemMessage(`Rename failed: ${err.message}`, true);
@@ -1304,7 +1192,7 @@ function renderExplorerTree() {
                         e.stopPropagation();
                         try {
                             await deleteFileFromDB(f.name);
-                            if (peekState.fileName === f.name) closeFilePeek();
+                            if (getPeekFileName() === f.name) closeFilePeek();
                             await syncAllFileViews();
                         } catch (err) {
                             appendSystemMessage(`Delete failed: ${err.message}`, true);
@@ -1366,10 +1254,10 @@ function renderExplorerTree() {
         };
         body.appendChild(sRow);
 
-        const peekOpen = !peekWindow.classList.contains("hidden");
+        const peekOpen = isPeekOpen();
         const pRow = document.createElement("div");
         pRow.className = "tree-row";
-        pRow.innerHTML = `<div class="tree-label"><span class="dot${peekOpen ? " live" : ""}"></span><span>File Peek${peekOpen && peekState.fileName ? `: ${peekState.fileName}` : ""}</span></div>`;
+        pRow.innerHTML = `<div class="tree-label"><span class="dot${peekOpen ? " live" : ""}"></span><span>File Peek${peekOpen && getPeekFileName() ? `: ${getPeekFileName()}` : ""}</span></div>`;
         if (peekOpen) {
             const bClose = document.createElement("button");
             bClose.className = "tiny danger";
@@ -1377,7 +1265,7 @@ function renderExplorerTree() {
             bClose.onclick = (e) => { e.stopPropagation(); closeFilePeek(); };
             pRow.appendChild(bClose);
         }
-        pRow.onclick = () => { if (peekOpen) bringToFront(peekWindow); };
+        pRow.onclick = () => { if (peekOpen) bringPeekToFront(); };
         body.appendChild(pRow);
 
         const cfgOpen = !settingsModal.classList.contains("hidden");
@@ -1581,68 +1469,12 @@ function bindEvents() {
 
     document.getElementById("btn-stage-close").addEventListener("click", stageTools.closeStage);
 
-    btnPeekRun.addEventListener("click", async () => {
-        if (!peekState.fileName) return;
-        if (peekState.editing) {
-            try {
-                await writeTextFileToDB(peekState.fileName, peekEditor.value);
-                peekPre.textContent = peekEditor.value;
-                peekStatus.textContent = "Saved";
-                await syncAllFileViews();
-            } catch (err) {
-                peekStatus.textContent = `Save failed: ${err.message}`;
-                return;
-            }
-        }
-        try { await stageTools.renderStage({ file: peekState.fileName, title: peekState.fileName }); }
-        catch (err) { appendSystemMessage(`Run failed: ${err.message}`, true); }
+    initFilePeek({
+        onChange: renderExplorerTree,
+        onFilesChanged: syncAllFileViews,
+        onError: (msg) => appendSystemMessage(msg, true),
+        onRun: (file) => stageTools.renderStage({ file, title: file })
     });
-
-    btnPeekEdit.addEventListener("click", () => {
-        if (!peekState.isText) return;
-        peekState.editing = !peekState.editing;
-        peekEditor.classList.toggle("hidden", !peekState.editing);
-        btnPeekSave.classList.toggle("hidden", !peekState.editing);
-        btnPeekEdit.textContent = peekState.editing ? "View" : "Edit";
-        if (peekState.editing) {
-            peekPre.classList.add("hidden");
-            peekMarkdown.classList.add("hidden");
-            peekEditor.focus();
-        } else {
-            showPeekTextView();
-        }
-    });
-
-    btnPeekMd.addEventListener("click", () => {
-        peekState.showSource = !peekState.showSource;
-        btnPeekMd.textContent = peekState.showSource ? "Rendered" : "Source";
-        showPeekTextView();
-    });
-
-    btnPeekSave.addEventListener("click", async () => {
-        if (!peekState.fileName) return;
-        try {
-            await writeTextFileToDB(peekState.fileName, peekEditor.value);
-            peekPre.textContent = peekEditor.value;
-            peekStatus.textContent = `Saved ${formatShortTime(Date.now())}`;
-            await syncAllFileViews();
-        } catch (err) {
-            peekStatus.textContent = `Error: ${err.message}`;
-        }
-    });
-
-    peekEditor.addEventListener("keydown", (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-            e.preventDefault();
-            btnPeekSave.click();
-        }
-    });
-
-    document.getElementById("btn-peek-reload").addEventListener("click", () => {
-        if (peekState.fileName) openFilePeek(peekState.fileName);
-    });
-
-    document.getElementById("btn-peek-close").addEventListener("click", closeFilePeek);
 
     document.getElementById("btn-settings").addEventListener("click", openSettingsModal);
     document.getElementById("btn-close-settings").addEventListener("click", () => {
@@ -1719,12 +1551,11 @@ function bindEvents() {
     });
 
     makeWindowDraggable(stageWindow, stageHeader);
-    makeWindowDraggable(peekWindow, peekHeader);
 
     // Ctrl/Cmd-A inside a floating window selects only that window's body, not the whole page.
     const floatingBodies = [
         { winEl: stageWindow, bodyEl: stageBody },
-        { winEl: peekWindow, bodyEl: peekBody }
+        getPeekElements()
     ];
     let pointerWindow = null;
     for (const entry of floatingBodies) {
@@ -1761,12 +1592,7 @@ async function init() {
         stageStatus,
         stageDims,
         onStateChange: renderExplorerTree,
-        onLogFlush: (lines) => {
-            if (peekState.fileName === stageTools.STAGE_LOG_FILE && !peekWindow.classList.contains("hidden") && !peekState.editing) {
-                peekPre.textContent = lines.join("\n");
-                peekBody.scrollTop = peekBody.scrollHeight;
-            }
-        }
+        onLogFlush: (lines) => showLiveText(stageTools.STAGE_LOG_FILE, lines.join("\n"))
     });
 
     const expPref = localStorage.getItem(KEYS.explorerOpen);
