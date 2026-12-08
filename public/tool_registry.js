@@ -1,0 +1,74 @@
+// Tool registry: which client tool modules are active, their schemas/handlers, and the system prompt.
+import { log, apiJson } from "./client_core.js";
+
+import * as memoryTools from "./tools/memory.js";
+import * as fileTools from "./tools/files.js";
+import * as webTools from "./tools/web.js";
+import * as sysjournalTools from "./tools/sysjournal.js";
+import * as sandboxTools from "./tools/sandbox.js";
+import * as pythonTaskTools from "./tools/tasks.js";
+import * as stageTools from "./tools/window.js";
+import * as chatTools from "./tools/chat.js";
+
+const TOOL_COLLECTIONS = [
+    sandboxTools,
+    memoryTools,
+    fileTools,
+    webTools,
+    sysjournalTools,
+    pythonTaskTools,
+    stageTools,
+    chatTools
+];
+
+const TASKS_PROMPT_LINE = "- `run_python_task`: Runs a Python 3 script in the server-side sandbox and returns stdout/stderr/exit code. Use it to test Python code or inspect data in the workspace.";
+
+let tools = [];
+let toolHandlers = {};
+let systemPrompt = "";
+
+export const getTools = () => tools;
+export const getSystemPrompt = () => systemPrompt;
+export const getToolHandler = (name) => toolHandlers[name];
+
+// Exposes only the tool modules whose server feature is enabled (a module without `feature` is always exposed).
+function applyServerFeatures(features) {
+    const enabled = TOOL_COLLECTIONS.filter((mod) => !mod.feature || features[mod.feature]);
+    tools = enabled.flatMap((mod) => mod.schemas || []);
+    toolHandlers = Object.assign({}, ...enabled.map((mod) => mod.handlers || {}));
+    systemPrompt = buildSystemPrompt(!!features.tasks);
+}
+
+export async function loadServerFeatures() {
+    try {
+        const info = await apiJson("/api/info");
+        applyServerFeatures(info.features || {});
+    } catch (err) {
+        log.api.warn("Could not read /api/info; optional tools disabled.", err);
+        applyServerFeatures({});
+    }
+}
+
+function buildSystemPrompt(tasksEnabled) {
+    return [
+    "You are a capable local AI assistant running on llama.cpp with a browser frontend and Python middleman.",
+    "",
+    "CAPABILITIES & TOOLS:",
+    "- `execute_js`: Run JavaScript in a network-isolated browser sandbox with an async `fs` workspace bridge (`await fs.list()`, `await fs.read(name)`, `await fs.readBytes(name)`, `await fs.write(name, content)`, `await fs.writeBytes(name, uint8Array)`, `await fs.append(name, content)`, `await fs.patch(name, find, replace)`, `await fs.transform(name, fn, outName?)`, `await fs.rename(old, new)`, `await fs.delete(name)`, `await fs.backup(name, label)`, `await fs.exists(name)`).",
+    "- `get_memory` / `save_memory` / `delete_memory`: Persistent JSON key-value memory in localStorage. Check `get_memory` when recalling facts instead of assuming.",
+    "- `list_user_files` / `read_user_file` / `write_user_file` / `patch_user_file` / `append_user_file` / `rename_user_file` / `delete_user_file` / `backup_user_file`: Persistent files on disk inside the jailed workspace directory. `read_user_file` supports exact 1-indexed `start_line`/`end_line` pagination as well as `offset`/`max_chars`.",
+    "- `web_search` / `web_fetch`: Search the web and fetch readable text/links from public HTTP/HTTPS URLs via the Python middleman.",
+    "- `show_in_window` / `stage_eval` / `read_stage_log`: Interactive HTML/Canvas/SVG/Three.js Stage window with live DOM/state evaluation (`stage_eval`) and automatic logging to `stage.log`.",
+    "- `run_python_task`: Runs a Python 3 script in the server-side sandbox and returns stdout/stderr/exit code. Use it to test Python code or inspect data in the workspace.",
+    "- `create_chat` / `send_to_chat` / `list_chats` / `read_chat`: Spawn and converse with separate worker chat sessions to delegate subtasks in isolated context windows.",
+    ...(tasksEnabled ? [TASKS_PROMPT_LINE] : []),
+    "",
+    "WORKFLOW & BEST PRACTICES:",
+    "1. Keep large data OUT of chat context: use `execute_js` with `fs.read()` / `fs.transform()` / `fs.write()` to split, refactor, or analyze large files without piping them through tool-call JSON.",
+    "2. For targeted edits to existing files, prefer `patch_user_file` or `append_user_file` over rewriting huge files in a single `write_user_file` call.",
+    "3. BACKUP POLICY: Always save working code and Stage scenes to workspace files, call `backup_user_file` with a descriptive milestone label before major refactors or risky overwrites, and note milestone filenames in memory.",
+    "4. STAGE RULE: Always save interactive visuals/games to a workspace `.html` file first and launch `show_in_window({ file: \"...\" })`. Reserve inline `html` strictly for quick throwaway tests. Note that `width` and `height` specify the INNER iframe viewport size (window chrome is excluded). Inside Stage, `window.dbg` / `window.stageLog` automatically logs to `stage.log`, and `stage_eval` lets you inspect live DOM/game state.",
+    "",
+    "FORMATTING: Write every reply in Markdown. Use headings, bullet or numbered lists, **bold** for key terms, tables for tabular data, and fenced code blocks with a language tag for code. Do not use raw HTML."
+  ].join("\n");
+}

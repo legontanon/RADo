@@ -30,8 +30,9 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 
 ### 2. Split `public/main.js` (no behavior change)
 
-- [ ] `llm_stream.js`: `callLlmStream`
-- [ ] `agent_loop.js`: agent loop, `executeToolCall`, tool registry, system prompt
+- [x] `llm_stream.js`: `callLlmStream` (now takes `tools` as a parameter instead of reading a global)
+- [ ] `tool_registry.js`: tool collections, feature gating, system prompt, handler lookup
+- [ ] `agent_loop.js`: agent loop and `executeToolCall`
 - [ ] `sessions.js`: session CRUD, compaction, undo, context meter
 - [ ] `chat_view.js`: message cards, streaming card, chat filters
 - [ ] `explorer.js`: explorer tree
