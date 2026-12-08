@@ -759,6 +759,7 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
     let finalReply = "";
     for (let turn = 0; turn < maxTurns; turn++) {
         const apiMessages = buildApiMessages(sess);
+        log.chat.debug(`Agent turn ${turn + 1}/${maxTurns}`, { messages: apiMessages.length, lastRole: apiMessages[apiMessages.length - 1]?.role });
         const streamUI = (renderToMainUI && sess.id === state.activeSessionId) ? createStreamingCard() : null;
 
         let res;
@@ -814,8 +815,10 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
             }
         } else {
             finalReply = res.content || "";
+            log.chat.warn(`Agent loop ended on turn ${turn + 1}/${maxTurns}: no tool calls`, { finishReason: res.finishReason, contentChars: finalReply.length });
             break;
         }
+        if (turn === maxTurns - 1) log.chat.warn(`Agent loop hit maxTurns (${maxTurns}) while still calling tools`);
     }
     renderExplorerTree();
     return finalReply;

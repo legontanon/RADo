@@ -101,5 +101,18 @@ export async function callLlmStream(messages, { signal, onDelta, tools }) {
         .sort((a, b) => a[0] - b[0])
         .map(([, v]) => v);
 
+    log.api.info("Stream done", {
+        finishReason,
+        contentChars: fullContent.length,
+        reasoningChars: fullReasoning.length,
+        toolCalls: toolCalls.map((t) => t.function.name),
+        completionTokens: usage?.completion_tokens
+    });
+    if (!fullContent && !toolCalls.length) {
+        log.api.warn("Empty completion (no content, no tool calls): likely immediate EOS or tool-call parse miss (check llama-server --jinja)", { finishReason, reasoningChars: fullReasoning.length });
+    } else if (!toolCalls.length && /<tool_call>|<function=|"name"\s*:\s*"/.test(fullContent)) {
+        log.api.warn("Content looks like an unparsed tool call (missing --jinja?)", fullContent.slice(0, 300));
+    }
+
     return { content: fullContent, reasoning: fullReasoning, toolCalls, finishReason, usage };
 }
