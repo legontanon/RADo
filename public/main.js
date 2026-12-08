@@ -35,6 +35,7 @@ import {
 } from "./client_core.js";
 import { renderMarkdown, isMarkdownFileName } from "./markdown.js";
 import { initTasksUI } from "./tasks_ui.js";
+import { createThinkParser } from "./think_stream.js";
 
 import * as memoryTools from "./tools/memory.js";
 import * as fileTools from "./tools/files.js";
@@ -169,40 +170,14 @@ async function callLlmStream(messages, { signal, onDelta }) {
 
     let fullContent = "";
     let fullReasoning = "";
-    let inInlineThink = false;
     let finishReason = null;
     let usage = null;
     const toolCallMap = new Map();
 
-    function ingestTextChunk(txt) {
-        if (!txt) return;
-        let rem = txt;
-        while (rem.length > 0) {
-            if (!inInlineThink) {
-                const idx = rem.indexOf("<think>");
-                if (idx === -1) {
-                    fullContent += rem;
-                    onDelta?.({ content: fullContent, reasoning: fullReasoning });
-                    break;
-                }
-                if (idx > 0) fullContent += rem.slice(0, idx);
-                inInlineThink = true;
-                rem = rem.slice(idx + 7);
-                onDelta?.({ content: fullContent, reasoning: fullReasoning });
-            } else {
-                const idx = rem.indexOf("</think>");
-                if (idx === -1) {
-                    fullReasoning += rem;
-                    onDelta?.({ content: fullContent, reasoning: fullReasoning });
-                    break;
-                }
-                if (idx > 0) fullReasoning += rem.slice(0, idx);
-                inInlineThink = false;
-                rem = rem.slice(idx + 8);
-                onDelta?.({ content: fullContent, reasoning: fullReasoning });
-            }
-        }
-    }
+    // onDelta receives only the new text: { content?: string, reasoning?: string }.
+    const addContent = (txt) => { fullContent += txt; onDelta?.({ content: txt }); };
+    const addReasoning = (txt) => { fullReasoning += txt; onDelta?.({ reasoning: txt }); };
+    const thinkParser = createThinkParser({ onContent: addContent, onReasoning: addReasoning });
 
     while (true) {
         const { value, done } = await reader.read();
@@ -237,11 +212,10 @@ async function callLlmStream(messages, { signal, onDelta }) {
 
             const delta = choice.delta || {};
             if (typeof delta.reasoning_content === "string" && delta.reasoning_content) {
-                fullReasoning += delta.reasoning_content;
-                onDelta?.({ content: fullContent, reasoning: fullReasoning });
+                addReasoning(delta.reasoning_content);
             }
             if (typeof delta.content === "string" && delta.content) {
-                ingestTextChunk(delta.content);
+                thinkParser.push(delta.content);
             }
             if (Array.isArray(delta.tool_calls)) {
                 for (const tc of delta.tool_calls) {
@@ -258,6 +232,8 @@ async function callLlmStream(messages, { signal, onDelta }) {
             }
         }
     }
+
+    thinkParser.flush();
 
     const toolCalls = Array.from(toolCallMap.entries())
         .sort((a, b) => a[0] - b[0])
@@ -758,21 +734,15 @@ function renderMessageCard(msg, msgIndex) {
     }
 
     if (msg._reasoning) {
-        const det = document.createElement("details");
-        det.className = "reasoning-box";
-        const sum = document.createElement("summary");
-        sum.textContent = `Reasoning (${msg._reasoning.length} chars)`;
-        const pre = document.createElement("div");
-        pre.className = "reasoning-content";
-        pre.textContent = msg._reasoning;
-        det.append(sum, pre);
+        const { det, body } = buildReasoningBox(`(${msg._reasoning.length} chars)`);
+        body.textContent = msg._reasoning;
         card.appendChild(det);
     }
 
     if (msg.content) {
         const body = document.createElement("div");
         if (msg.role === "assistant") {
-            body.className = "msg-body markdown-body md-msg";
+            body.className = "msg-body content-body markdown-body md-msg";
             body.innerHTML = renderMarkdown(msg.content);
         } else {
             body.className = `msg-body${msg.role === "tool" ? " mono" : ""}`;
@@ -808,6 +778,28 @@ function renderActiveSessionChat() {
     scrollChatToBottom();
 }
 
+// Reasoning and content are always siblings inside the card; neither is ever nested in the other.
+function buildReasoningBox(statusText) {
+    const det = document.createElement("details");
+    det.className = "reasoning-box";
+    const sum = document.createElement("summary");
+    sum.append("Reasoning ");
+    const status = document.createElement("span");
+    status.className = "reasoning-status";
+    status.textContent = statusText;
+    sum.appendChild(status);
+    const body = document.createElement("div");
+    body.className = "reasoning-body";
+    det.append(sum, body);
+    return { det, sum, status, body };
+}
+
+const NEAR_BOTTOM_PX = 24;
+
+function isNearBottom(el) {
+    return el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+}
+
 function createStreamingCard() {
     const empty = chatArea.querySelector(".empty-state");
     if (empty) empty.remove();
@@ -823,20 +815,33 @@ function createStreamingCard() {
     head.appendChild(role);
     card.appendChild(head);
 
-    const det = document.createElement("details");
-    det.className = "reasoning-box hidden";
+    const { det, sum, status, body: reasoningBody } = buildReasoningBox("(streaming...)");
+    det.classList.add("hidden");
     det.open = true;
-    const sum = document.createElement("summary");
-    sum.textContent = "Reasoning (live)";
-    const rPre = document.createElement("div");
-    rPre.className = "reasoning-content";
-    det.append(sum, rPre);
     card.appendChild(det);
 
-    const body = document.createElement("div");
-    body.className = "msg-body";
-    body.textContent = "Thinking…";
-    card.appendChild(body);
+    const contentBody = document.createElement("div");
+    contentBody.className = "msg-body content-body";
+    card.appendChild(contentBody);
+
+    // One text node per target for the whole turn; chunks are appended, never re-rendered.
+    const reasoningNode = document.createTextNode("");
+    reasoningBody.appendChild(reasoningNode);
+    const contentNode = document.createTextNode("Thinking…");
+    contentBody.appendChild(contentNode);
+
+    let started = false;
+    let reasoningDone = false;
+    let userToggled = false;
+    // click on <summary> is always user-initiated; programmatic `open` changes don't fire it.
+    sum.addEventListener("click", () => { userToggled = true; });
+
+    function finishReasoning() {
+        if (reasoningDone || det.classList.contains("hidden")) return;
+        reasoningDone = true;
+        status.textContent = "(done)";
+        if (!userToggled) det.open = false;
+    }
 
     chatArea.appendChild(card);
     scrollChatToBottom();
@@ -844,13 +849,22 @@ function createStreamingCard() {
     return {
         card,
         update({ content, reasoning }) {
+            const chatWasNearBottom = isNearBottom(chatArea);
+            if (!started) {
+                started = true;
+                contentNode.data = "";
+            }
             if (reasoning) {
                 det.classList.remove("hidden");
-                rPre.textContent = reasoning;
-                rPre.scrollTop = rPre.scrollHeight;
+                const stick = isNearBottom(reasoningBody);
+                reasoningNode.appendData(reasoning);
+                if (stick) reasoningBody.scrollTop = reasoningBody.scrollHeight;
             }
-            if (content) body.textContent = content;
-            scrollChatToBottom();
+            if (content) {
+                finishReasoning();
+                contentNode.appendData(content);
+            }
+            if (chatWasNearBottom) scrollChatToBottom();
         },
         remove() {
             card.remove();
