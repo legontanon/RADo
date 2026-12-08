@@ -31,6 +31,19 @@ export function getLastStageConfig() {
     return lastStageConfig;
 }
 
+export const isStageOpen = () => !!ui && !ui.stageWindow.classList.contains("hidden");
+export const getStageTitle = () => ui?.stageTitle.textContent || "";
+export const bringStageToFront = () => { if (ui) bringToFront(ui.stageWindow); };
+
+// Reveals the Stage window without loading a scene.
+export function showStageWindow() {
+    if (!ui) return;
+    ui.stageWindow.classList.remove("hidden");
+    bringToFront(ui.stageWindow);
+    updateStageDimsDisplay();
+    ui.onStateChange?.();
+}
+
 function rejectPendingStageEvals(reason) {
     for (const [id, p] of pendingStageEvals.entries()) {
         clearTimeout(p.timer);
