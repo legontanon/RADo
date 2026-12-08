@@ -57,6 +57,14 @@ def _real(path) -> str:
 
 
 def _audit_hook(event: str, args: tuple) -> None:
+    if event in ("os.listdir", "os.scandir"):
+        path = args[0]
+        if isinstance(path, int):
+            raise PermissionError("Directory listing by file descriptor is disabled in the task sandbox.")
+        if not _under(_real(path if path is not None else "."), READ_ROOTS):
+            raise PermissionError(f"Directory listings outside the workspace are not allowed: {path}")
+        return
+
     if event == "open":
         path, mode, flags = args
         if isinstance(path, int):

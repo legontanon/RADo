@@ -108,6 +108,73 @@ def web_checks(port: int) -> None:
     check("web fetch without X-RADo-Client is 403", status == 403)
 
 
+def task_checks(port: int, workspace: Path, outside: Path) -> None:
+    try:
+        (workspace / "dir-escape").symlink_to(outside.parent, target_is_directory=True)
+    except OSError:
+        print("SKIP  task: symlink listing (symlinks unavailable)")
+        symlink_available = False
+    else:
+        symlink_available = True
+    code = f"""
+import json
+import os
+from pathlib import Path
+
+outside = {str(outside.parent)!r}
+workspace = {str(workspace)!r}
+results = {{"workspace": "c.txt" in os.listdir(workspace) and
+                         "c.txt" in [entry.name for entry in os.scandir(workspace)]}}
+def raise_error(error):
+    raise error
+
+actions = [
+    ("listdir", lambda: os.listdir(outside)),
+    ("scandir", lambda: list(os.scandir(outside))),
+    ("walk", lambda: list(os.walk(outside, onerror=raise_error))),
+    ("fd", lambda: os.listdir(0)),
+    ("read", lambda: Path(outside, "outside.txt").read_text()),
+]
+if {symlink_available!r}:
+    actions.append(("symlink", lambda: os.listdir(os.path.join(workspace, "dir-escape"))))
+for name, action in actions:
+    try:
+        action()
+    except PermissionError:
+        results[name] = True
+    else:
+        results[name] = False
+print(json.dumps(results))
+"""
+    status, raw, _ = post(port, "/api/tasks/run", {"code": code, "timeout_s": 10})
+    if status != 202:
+        check("task: starts", False, raw.decode())
+        return
+    task_id = json.loads(raw)["id"]
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        status, raw, _ = request(port, "GET", f"/api/tasks/result?id={task_id}")
+        if status != 200:
+            check("task: result", False, raw.decode())
+            return
+        result = json.loads(raw)
+        if result["status"] == "finished":
+            break
+        time.sleep(0.1)
+    else:
+        check("task: finishes", False, "timed out waiting for result")
+        return
+    if not result["ok"]:
+        check("task: finishes", False, result.get("stderr") or str(result.get("error")))
+        return
+    results = json.loads(result["stdout"])
+    names = ["workspace", "listdir", "scandir", "walk", "fd", "read"]
+    if symlink_available:
+        names.append("symlink")
+    for name in names:
+        check(f"task: {name}", results.get(name) is True)
+
+
 def js_checks() -> None:
     public = ROOT / "public"
     files = sorted(public.rglob("*.js"))
@@ -159,7 +226,7 @@ def main() -> int:
         port = free_port()
         proc = subprocess.Popen(
             [sys.executable, str(ROOT / "rado.py"), "--port", str(port), "--workspace", str(workspace),
-             "--static-dir", str(static), "--llama-url", "http://127.0.0.1:9"],
+             "--static-dir", str(static), "--llama-url", "http://127.0.0.1:9", "--with-tasks"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:
@@ -176,6 +243,7 @@ def main() -> int:
             csrf_cors_checks(port)
             files_checks(port, workspace, outside)
             web_checks(port)
+            task_checks(port, workspace, outside)
         finally:
             proc.terminate()
             proc.wait(timeout=10)
