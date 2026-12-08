@@ -1,0 +1,75 @@
+# Decoupling plan
+
+Goal: reduce coupling so the project stays maintainable. Each step is small, behavior-preserving, and committed separately so it can be reverted.
+
+## Findings
+
+**Server (Python): mostly fine**
+
+- `rado.py` dispatches to tool modules through `TOOL_MODULES` and `handle_get`/`handle_post`, so modules are loosely coupled.
+- Modules read the global `CONFIG` dict through a `config` argument, using string keys and no schema.
+- `tools/scheduler.py` and `tools/tasks.py` import jail helpers (`resolve_jailed_path`, `JailError`, `rel_posix`) from `tools/files.py`. The jail is the security core and deserves its own module.
+- `tools/task_runner.py` runs as a subprocess and imports `files` and `sysjournal`, so those modules must stay free of server-only dependencies.
+- `rado.py` mixes the HTTP handler, llama proxy, static server, syslog setup, and CLI.
+
+**Browser: the real hotspot**
+
+- `public/main.js` is about 1,950 lines and imports 30 names from `client_core.js`. It combines the tool registry and system prompt, SSE streaming, session management, chat rendering, the agent loop, file peek, the explorer tree, the settings modal, and event binding. It touches the DOM in about 150 places.
+- Tools receive a context bag from `executeToolCall` (`syncFiles`, `renderExplorer`, `runAgentLoop`, `markStageUpdated`) that points back into `main.js`. Tools and UI depend on each other through hidden function references.
+- `state` in `client_core.js` is a shared mutable global. `state.stageUpdatedInTurn` is an implicit channel between tools and the loop.
+- `client_core.js` (438 lines) mixes storage, API helpers, IndexedDB, and window dragging.
+
+## Plan
+
+Status: `[ ]` todo, `[~]` in progress, `[x]` done.
+
+### 1. Safety net
+
+- [ ] Add a smoke script (stdlib only) that starts the server and checks: `GET /api/info` works, `../` traversal returns 403, `.py` files and dotfiles are not served, `POST /api/*` without `X-RADo-Client: 1` returns 403.
+- [ ] Confirm `python3 -m py_compile rado.py tools/*.py` and `python3 rado.py --help` pass.
+
+### 2. Split `public/main.js` (no behavior change)
+
+- [ ] `llm_stream.js`: `callLlmStream`
+- [ ] `agent_loop.js`: agent loop, `executeToolCall`, tool registry, system prompt
+- [ ] `sessions.js`: session CRUD, compaction, undo, context meter
+- [ ] `chat_view.js`: message cards, streaming card, chat filters
+- [ ] `explorer.js`: explorer tree
+- [ ] `file_peek.js`: file peek view
+- [ ] `settings_modal.js`: settings modal and uploads
+- [ ] `main.js`: wiring, `bindEvents`, and `init()` only
+
+### 3. Replace the tool context bag with a small event bus
+
+- [ ] Add `events.js` with `emit`/`on`.
+- [ ] Explorer and peek subscribe to `files:changed`. Tools only emit.
+- [ ] Remove `syncFiles` and `renderExplorer` from the tool context.
+- [ ] Replace `state.stageUpdatedInTurn` with an event or an explicit return value.
+- [ ] Decide how tools reach `runAgentLoop` without importing `main.js`.
+
+### 4. Split `public/client_core.js`
+
+- [ ] `storage.js` (localStorage helpers, settings, LLM memory)
+- [ ] `api.js` (`apiUrl`, `apiJson`, `getApiBase`)
+- [ ] `files_db.js` (IndexedDB and workspace file sync)
+- [ ] `window_drag.js` (`bringToFront`, `makeWindowDraggable`)
+- [ ] `state.js`
+- [ ] Keep temporary re-exports in `client_core.js` until all imports are migrated, then remove it.
+
+### 5. Server
+
+- [ ] Move the jail (`resolve_jailed_path`, `JailError`, `rel_posix`) to `tools/jail.py`. Keep it free of server-only imports so `task_runner.py` can still use it.
+- [ ] Replace `CONFIG` dict access with a typed `Config` object passed explicitly.
+- [ ] Move the llama proxy and static serving out of `rado.py` into `proxy.py` and `static.py`.
+
+## Rules
+
+- One step per commit. Do not mix refactors with behavior changes.
+- Keep the hard constraints: stdlib only, workspace jail, SSRF guard, CSRF header, static-serving rules, CORS policy, SSE streaming.
+- After each step, run the smoke script and load the UI in a browser to check chat, tools, explorer, and file peek.
+
+## Log
+
+| Date | Step | Notes |
+| --- | --- | --- |
+| 2026-12-08 | Plan created | Analysis only, no code changed. |
