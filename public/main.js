@@ -733,7 +733,7 @@ function renderMessageCard(msg, msgIndex) {
         return card;
     }
 
-    if (msg._reasoning) {
+    if (msg._reasoning && !hiddenKinds.has("reasoning")) {
         const { det, body } = buildReasoningBox(`(${msg._reasoning.length} chars)`);
         body.textContent = msg._reasoning;
         chatArea.appendChild(det);
@@ -853,7 +853,7 @@ function createStreamingCard() {
                 contentNode.data = "";
             }
             if (reasoning) {
-                det.classList.remove("hidden");
+                if (!hiddenKinds.has("reasoning")) det.classList.remove("hidden");
                 const stick = isNearBottom(reasoningBody);
                 reasoningNode.appendData(reasoning);
                 if (stick) reasoningBody.scrollTop = reasoningBody.scrollHeight;
