@@ -75,3 +75,4 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 | --- | --- | --- |
 | 2026-12-08 | Plan created | Analysis only, no code changed. |
 | 2026-12-08 | Step 1 done | `smoke_test.py` added; all 33 checks pass on the baseline. |
+| 2026-12-08 | Step 2 started | Extracted `llm_stream.js` and `tool_registry.js`; `main.js` 1952 -> 1783 lines. |
