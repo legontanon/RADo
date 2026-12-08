@@ -1,38 +1,46 @@
-# RADo / bridge issue tracker (local)
+# RADo issue tracker
 
-Findings from agent sessions, kept here so they don't evaporate at compaction.
-Promote to GitHub issues (legontanon/RADo) when convenient — auth required there.
+_Last updated: 2026-12-07 (post-service-migration)_
 
-Format: status / severity / description / repro / suggested fix
+## Open issues
 
----
+### 2. Startup banner not visible at notice level+
+- **Status:** RESOLVED (2026-12-07)
+- **Severity:** was low (observability)
+- **Root cause:** the banner was always emitted, but lived inside the monolithic
+  `llama-server.service` journal (RADo ran via `radobot start` alongside llama.cpp spam),
+  and the old tooling could only see the first configured unit — so notice-level grep over
+  10 days never surfaced it.
+- **Fix:** RADo now runs as its own user service (`~/.config/systemd/user/rado.service`),
+  giving it a clean, dedicated journal. Banner confirmed present and greppable:
+  `journalctl --user -u rado -g Modules` returns the startup banner
+  ("Modules: tools.files, tools.web, tools.sysjournal, tools.tasks").
 
-## 1. sysjournal_read: zero-match returns raw journalctl error
-- **Status:** NOT REPRODUCIBLE on main (d628b5b moved grep into Python). Checked 2026-12-07: `journalctl` on an empty unit and on a nonexistent unit both exit 0 with no output, and `read_journal` returns `[]`. Closing unless it reappears with a log showing the exit code.
-- **Severity:** low (UX/contract, not correctness)
-- **Description:** When a grep pattern matches nothing, journalctl exits 1 and the tool surfaces "journalctl exited with 1" as if it were a failure. Users can't distinguish "no matches" from "tool broken".
-- **Repro:** `sysjournal_read(unit=llama-server, grep="CUDA", since="7 days ago")` on a journal with no CUDA lines → error instead of empty result.
-- **Suggested fix:** Treat journalctl exit 1 with no output as empty: return `total_matches: 0` + empty sample. (With Python-side filtering post-d628b5b, this may just be a matter of not propagating the exit code when stdout is empty.)
-- **Found:** 2026-12-07, testing session.
-
-## 2. RADo startup banner not visible at notice level+
-- **Status:** FIX IMPLEMENTED, UNVERIFIED on a real journal. `rado.py` sends the banner to journald at `notice` via `log_banner_to_syslog` (option 2.b). It is still printed to stdout. Checked here: no `Logging error` noise without `/dev/log`, and a notice message on a fake socket arrives as `<13>`. Verify on the host with `journalctl --user -p notice -g RADo`. Only the first banner line contains "RADo".
-- **Severity:** low (observability)
-- **Description:** The startup banner listing enabled modules ("Modules: tools.files, tools.web, ...") could not be found via `priority: notice` filtering or grep for "RADo" over 10 days of journal. Either it logs below notice, or to a unit other than llama-server.
-- **Why it matters:** The banner is the canonical "what's enabled right now" answer; agents and users should be able to find it programmatically.
-- **Suggested fix:** Log the banner at notice level (implemented as above). Still open: confirm it is reachable in the journal, and decide whether the stdout copy should stay.
-- **Update:** Request logs and errors now go to syslog too (`info` and `err`, prefixed `RADo:`), with stderr as the fallback when `/dev/log` is absent. Verified with a fake datagram socket: `<13>` banner, `<14>` request, `<11>` error. Still needs a real journal check on the host.
-- **Found:** 2026-12-07, testing session.
-
-## 3. tools.tasks not registered in session tool lists
-- **Status:** OPEN — likely moot once toolbox lands
-- **Severity:** medium (feature gap)
-- **Description:** Server ran with `--with-tasks`, RADo banner confirmed module enabled, but the task tools never appeared in the agent's tool registry. Registry resolution / session pinning is a separate layer from the server flag.
-- **Note:** The toolbox addition is the intended resolution. If task tools still don't appear after it lands, reopen this as the bug.
-- **Found:** 2026-12-07 (prior chat + this session).
-
----
+### 3. tools.tasks not registered in session tool lists
+- **Status:** RESOLVED (2026-12-07) — root cause was configuration, not code
+- **Severity:** was medium (feature gap)
+- **Root cause:** the server was NOT running with `--with-tasks` (contrary to earlier notes);
+  the startup banner explicitly showed "Tasks: disabled (--with-tasks to enable)". Task tools
+  were never registered because the feature flag was off.
+  - Cosmetic nit (optional, not filed as issue): the banner lists `tools.tasks` under
+    "Modules" even when tasks are disabled — slightly misleading.
+- **Fix:** restarted with `--with-tasks` under the new rado.service. User's choice: keep the
+  flag disabled by default in the repo's unit file (opt-in per deployment).
 
 ## Resolved
 
-- **sysjournal_read grep broken (PCRE2 / -g path):** FIXED in d628b5b (local main, unpushed). journalctl no longer gets `-g`; Python `re` filters instead. Verified live: `grep: "slot"` → 3,529 matches, `grep: "task"` → 3,543 matches. Caveat: default is now case-sensitive (no PCRE2 smart-case); `ignore_case` / `(?i)` handled by Python re. Residual rough edge tracked as #1 above.
+- **sysjournal_read zero-match surfacing as error (old issue #1):** RESOLVED in d628b5b
+  (verified live 2026-12-07) — no-match grep returns `total_matches: 0` cleanly, real errors
+  (bad unit) still propagate.
+- **sysjournal_read grep broken (PCRE2 / -g path):** FIXED in d628b5b (pushed).
+  `ignore_case` / `(?i)` handled by Python re. The zero-match rough edge was verified resolved
+  on the same fix.
+- **RADo deployment (2026-12-07):** migrated from `radobot start` inside llama-server.service
+  to a dedicated user service `rado.service` ("RADo KISS agent helper API"). Own journal,
+  `--with-tasks` flag on, systemd unit file kept intentionally with tasks disabled in repo
+  (opt-in). Linger to be set by owner.
+
+## Notes
+- Banner/tool-registration observability is now trivially greppable per-unit:
+  `journalctl --user -u rado`.
+- Remaining to-do (owner): `loginctl enable-linger lego` so rado survives logout/boot.
