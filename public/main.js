@@ -736,7 +736,7 @@ function renderMessageCard(msg, msgIndex) {
     if (msg._reasoning) {
         const { det, body } = buildReasoningBox(`(${msg._reasoning.length} chars)`);
         body.textContent = msg._reasoning;
-        card.appendChild(det);
+        chatArea.appendChild(det);
     }
 
     if (msg.content) {
@@ -778,10 +778,9 @@ function renderActiveSessionChat() {
     scrollChatToBottom();
 }
 
-// Reasoning and content are always siblings inside the card; neither is ever nested in the other.
 function buildReasoningBox(statusText) {
     const det = document.createElement("details");
-    det.className = "reasoning-box";
+    det.className = "reasoning-card";
     const sum = document.createElement("summary");
     sum.append("Reasoning ");
     const status = document.createElement("span");
@@ -818,7 +817,6 @@ function createStreamingCard() {
     const { det, sum, status, body: reasoningBody } = buildReasoningBox("(streaming...)");
     det.classList.add("hidden");
     det.open = true;
-    card.appendChild(det);
 
     const contentBody = document.createElement("div");
     contentBody.className = "msg-body content-body";
@@ -843,7 +841,7 @@ function createStreamingCard() {
         if (!userToggled) det.open = false;
     }
 
-    chatArea.appendChild(card);
+    chatArea.append(det, card);
     scrollChatToBottom();
 
     return {
@@ -867,6 +865,7 @@ function createStreamingCard() {
             if (chatWasNearBottom) scrollChatToBottom();
         },
         remove() {
+            det.remove();
             card.remove();
         }
     };
