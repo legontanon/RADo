@@ -1,8 +1,4 @@
-// Client tool: run a Python script in the server-side task sandbox and wait for its result.
-import { apiJson } from "../api.js";
-import { capToolOutput } from "../tool_output.js";
-
-const POLL_MS = 1000;
+// Tool schema for the server-side Python task sandbox. It runs on the server (tools/chat_tools.py), not in the browser.
 
 // Only offered to the LLM when the server reports this feature (started with --with-tasks).
 export const feature = "tasks";
@@ -24,36 +20,3 @@ export const schemas = [
         }
     }
 ];
-
-function formatResult(res) {
-    const parts = [
-        `status: ${res.timed_out ? "timed out" : res.ok ? "ok" : "failed"}`,
-        `exit_code: ${res.exit_code}`,
-        `duration_ms: ${res.duration_ms}`
-    ];
-    if (res.error) parts.push(`error: ${res.error}`);
-    if (res.stdout) parts.push(`--- stdout${res.stdout_truncated ? " (truncated)" : ""} ---\n${res.stdout}`);
-    if (res.stderr) parts.push(`--- stderr${res.stderr_truncated ? " (truncated)" : ""} ---\n${res.stderr}`);
-    return parts.join("\n");
-}
-
-export const handlers = {
-    async run_python_task(args, ctx) {
-        const body = { code: args.code };
-        if (args.timeout_s) body.timeout_s = args.timeout_s;
-        const started = await apiJson("/api/tasks/run", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            signal: ctx.signal
-        });
-        const id = started.id;
-        const deadline = Date.now() + ((args.timeout_s || 30) + 15) * 1000;
-        while (Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-            const res = await apiJson(`/api/tasks/result?id=${encodeURIComponent(id)}`, { signal: ctx.signal });
-            if (res.status !== "running") return await capToolOutput(`task ${id}\n` + formatResult(res), "python_task");
-        }
-        return `task ${id} is still running. Check later with the Tasks panel (id: ${id}).`;
-    }
-};

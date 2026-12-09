@@ -1,6 +1,5 @@
 // Session actions (create, switch, duplicate, delete, fork, compact, undo) and the context meter.
-import { generateId } from "./util.js";
-import { wholeLinePreview } from "./loop_guard.js";
+import { generateId, wholeLinePreview } from "./util.js";
 import { getSettings } from "./settings.js";
 import { state, createEmptySessionObject, saveSessions, getActiveSession } from "./state.js";
 import { getSystemPrompt } from "./tool_registry.js";
@@ -69,11 +68,7 @@ export function duplicateSession(sess) {
 }
 
 export function deleteSession(id) {
-    if (runningSessions.has(id) && id !== state.generationSessionId) {
-        appendSystemMessage("Cannot delete a delegated chat while it is running.", true);
-        return;
-    }
-    if (state.activeController && id === state.generationSessionId) state.activeController.abort();
+    // The server stops a running chat when it is deleted.
     generationNotices.delete(id);
     state.sessions = state.sessions.filter((s) => s.id !== id);
     if (!state.sessions.length) {
@@ -92,11 +87,10 @@ export function deleteSession(id) {
 
 export function clearActiveSession() {
     const sess = getActiveSession();
-    if (runningSessions.has(sess.id) && sess.id !== state.generationSessionId) {
-        appendSystemMessage("Cannot clear a delegated chat while it is running.", true);
+    if (runningSessions.has(sess.id)) {
+        appendSystemMessage("Stop the chat before clearing it.", true);
         return;
     }
-    if (state.activeController && state.generationSessionId === sess.id) state.activeController.abort();
     generationNotices.delete(sess.id);
     sess.messages = [];
     sess.updatedAt = Date.now();
@@ -144,8 +138,8 @@ export function updateContextMeter(exactTokens = null) {
 }
 
 export function compactActiveSession() {
-    if (state.activeController) return;
     const sess = getActiveSession();
+    if (runningSessions.has(sess.id)) return;
     let savedChars = 0;
 
     const tcMetaById = new Map();
@@ -213,8 +207,8 @@ export function compactActiveSession() {
 }
 
 export function undoLastUserTurn() {
-    if (state.activeController) return;
     const sess = getActiveSession();
+    if (runningSessions.has(sess.id)) return;
     let lastUserIdx = -1;
     for (let i = sess.messages.length - 1; i >= 0; i--) {
         if (sess.messages[i].role === "user") {
@@ -234,8 +228,8 @@ export function undoLastUserTurn() {
 }
 
 export function forkAtMessage(msgIndex) {
-    if (state.activeController) return;
     const sess = getActiveSession();
+    if (runningSessions.has(sess.id)) return;
     let endIdx = msgIndex;
     const msg = sess.messages[msgIndex];
     if (msg?.role === "assistant" && Array.isArray(msg.tool_calls)) {
@@ -265,8 +259,8 @@ export function forkAtMessage(msgIndex) {
 }
 
 export function duplicateMessageAt(msgIndex) {
-    if (state.activeController) return;
     const sess = getActiveSession();
+    if (runningSessions.has(sess.id)) return;
     const orig = sess.messages[msgIndex];
     if (!orig) return;
     const clone = JSON.parse(JSON.stringify(orig));
@@ -283,8 +277,8 @@ export function duplicateMessageAt(msgIndex) {
 }
 
 export function deleteMessageAt(msgIndex) {
-    if (state.activeController) return;
     const sess = getActiveSession();
+    if (runningSessions.has(sess.id)) return;
     const target = sess.messages[msgIndex];
     if (!target) return;
 

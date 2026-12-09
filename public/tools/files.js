@@ -1,7 +1,4 @@
-// Autonomous client tool collection: jailed workspace file operations via middleman.py.
-import { formatBytes } from "../util.js";
-import { getAllFiles, readFileSliceFromDB, writeTextFileToDB, patchFileInDB, sedFileInDB, appendFileInDB, renameFileInDB, deleteFileFromDB, backupFileInDB } from "../files_db.js";
-import { emit } from "../events.js";
+// Tool schemas for jailed workspace file operations. They run on the server (tools/chat_tools.py), not in the browser.
 
 export const schemas = [
     {
@@ -156,80 +153,3 @@ export const schemas = [
         }
     }
 ];
-
-export const handlers = {
-    async list_user_files() {
-        const files = await getAllFiles();
-        if (!files.length) return "Workspace is empty.";
-        return files.map((f) => `${f.name} (${formatBytes(f.size)})`).join("\n");
-    },
-
-    async read_user_file(args) {
-        if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
-        const startLine = Number.isInteger(args.start_line) ? args.start_line : null;
-        const endLine = Number.isInteger(args.end_line) ? args.end_line : null;
-        const data = await readFileSliceFromDB(args.name.trim(), args.offset, args.max_chars, startLine, endLine);
-        const meta = data.mode === "lines"
-            ? `[${data.name} lines ${data.start_line}-${data.end_line} of ${data.total_lines} (${data.total_chars} chars)${data.next_line ? `; next_line=${data.next_line}` : ""}]`
-            : `[${data.name} offset ${data.offset}..${data.offset + (data.content || "").length} of ${data.total_chars} chars (${data.total_lines} lines)${data.next_offset ? `; next_offset=${data.next_offset}` : ""}]`;
-        return `${meta}\n${data.content || ""}`;
-    },
-
-    async write_user_file(args) {
-        if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
-        if (typeof args.content !== "string") return "Error: `content` must be a string.";
-        const rec = await writeTextFileToDB(args.name.trim(), args.content, args.type);
-        await emit("files:changed", { names: [rec.name] });
-        return `Wrote "${rec.name}" (${formatBytes(rec.size)}).`;
-    },
-
-    async patch_user_file(args) {
-        if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
-        const res = await patchFileInDB(args.name.trim(), args.find, args.replace, args.replace_all);
-        await emit("files:changed", { names: [res.name] });
-        return `Patched "${res.name}" (${res.replacements} replacement(s), ${formatBytes(res.size)}).`;
-    },
-
-    async sed_user_file(args) {
-        if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
-        if (!Array.isArray(args.ops)) return "Error: `ops` must be an array.";
-        const dryRun = args.dry_run !== false;
-        const res = await sedFileInDB(args.name.trim(), args.ops, dryRun);
-        if (!res.dry_run && res.changed) await emit("files:changed", { names: [res.name] });
-        const parts = [];
-        if (res.printed) parts.push(`${res.printed}${res.printed_truncated ? "[printed output truncated]\n" : ""}`);
-        if (!res.changed) {
-            parts.push(`No changes to "${res.name}" (${res.ops_applied} op(s) applied).`);
-        } else {
-            parts.push(res.dry_run
-                ? `Dry run for "${res.name}" (${res.ops_applied} op(s)); nothing written. Call again with dry_run=false to apply.\n${res.diff}${res.diff_truncated ? "\n[diff truncated]" : ""}`
-                : `Applied ${res.ops_applied} op(s) to "${res.name}" (${formatBytes(res.size)}).`);
-        }
-        return parts.join("\n");
-    },
-
-    async append_user_file(args) {
-        if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
-        const res = await appendFileInDB(args.name.trim(), args.content);
-        await emit("files:changed", { names: [res.name] });
-        return `Appended ${res.appended_chars} chars to "${res.name}" (total ${formatBytes(res.size)}).`;
-    },
-
-    async rename_user_file(args) {
-        const res = await renameFileInDB(args.old_name, args.new_name);
-        await emit("files:changed", { names: [args.old_name, res.name] });
-        return `Renamed to "${res.name}".`;
-    },
-
-    async delete_user_file(args) {
-        const res = await deleteFileFromDB(args.name);
-        await emit("files:changed", { names: [res.deleted] });
-        return `Deleted "${res.deleted}".`;
-    },
-
-    async backup_user_file(args) {
-        const res = await backupFileInDB(args.name, args.label);
-        await emit("files:changed", { names: [res.name] });
-        return `Backed up to "${res.name}" (${formatBytes(res.size)}).`;
-    }
-};

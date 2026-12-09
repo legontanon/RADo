@@ -5,6 +5,20 @@ export function generateId(prefix = "id") {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// Preview made of whole lines only, so a cut-off name or path can't be mistaken for a real one.
+export function wholeLinePreview(text, limit) {
+    const lines = [];
+    let used = 0;
+    for (const line of text.split("\n")) {
+        const clean = line.trim();
+        if (!clean) continue;
+        if (used + clean.length > limit) break;
+        lines.push(clean);
+        used += clean.length + 3;
+    }
+    return lines.join(" | ");
+}
+
 export function formatBytes(bytes) {
     const n = Number(bytes) || 0;
     if (n < 1024) return `${n} B`;

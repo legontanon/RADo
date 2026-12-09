@@ -1,19 +1,17 @@
 // Prompt box and send/stop buttons.
 import { state } from "./state.js";
+import { runningSessions } from "./run_state.js";
 
 const userInput = document.getElementById("user-input");
 const btnSend = document.getElementById("btn-send");
 const btnStop = document.getElementById("btn-stop");
 
 export function setBusyState() {
-    const busy = Boolean(state.activeController);
-    const isGeneratingChat = busy && state.generationSessionId === state.activeSessionId;
-    btnSend.classList.toggle("hidden", isGeneratingChat);
-    btnStop.classList.toggle("hidden", !isGeneratingChat);
-    btnSend.disabled = busy;
-    btnSend.textContent = busy && !isGeneratingChat ? "Busy" : "Send";
-    btnSend.title = busy && !isGeneratingChat ? "Another chat is generating" : "";
-    userInput.disabled = busy;
+    const generating = runningSessions.has(state.activeSessionId);
+    btnSend.classList.toggle("hidden", generating);
+    btnStop.classList.toggle("hidden", !generating);
+    btnSend.disabled = generating;
+    userInput.disabled = generating;
 }
 
 export function focusPrompt() {

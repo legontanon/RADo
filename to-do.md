@@ -1,5 +1,5 @@
 - [x] Enable the LLM to invoke tasks
 - [x] Have the LLM inside test it
-- [ ] Write server-side chats (to be scheduled)
-- [ ] Keep active chats running across UI reloads: reconnect to server-side generation, pause browser-only tools, and report interrupted tools without repeating them.
+- [ ] Write server-side chats (to be scheduled): the chats exist (`tools/chats.py`); scheduling them is still open
+- [x] Keep active chats running across UI reloads: reconnect to server-side generation, pause browser-only tools, and report interrupted tools without repeating them.
 - [x] Write the scheduler for SSC

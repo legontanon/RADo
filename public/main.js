@@ -7,7 +7,7 @@ import { getTools, loadServerFeatures } from "./tool_registry.js";
 import { initFilePeek, openFilePeek, getPeekElements, showLiveText } from "./file_peek.js";
 import { initExplorer, renderExplorerTree, syncAllFileViews } from "./explorer.js";
 import { initChatView, renderActiveSessionChat, appendSystemMessage } from "./chat_view.js";
-import { initComposer, insertIntoPrompt } from "./composer.js";
+import { initComposer, insertIntoPrompt, setBusyState } from "./composer.js";
 import {
     createNewSession,
     switchToSession,
@@ -24,6 +24,7 @@ import {
     updateContextMeter
 } from "./sessions.js";
 import { processUserMessage, stopActiveGeneration } from "./agent_loop.js";
+import { initChatSync } from "./chat_sync.js";
 import { initSettingsModal, openSettingsModal, isSettingsOpen, requestUpload, refreshSettingsFilesIfOpen } from "./settings_modal.js";
 import * as stageTools from "./tools/window.js";
 import { loadLlamaProps } from "./tools/llama.js";
@@ -141,8 +142,10 @@ async function init() {
         onFilesSynced: refreshSettingsFilesIfOpen
     });
     bindEvents();
+    await initChatSync();
     renderActiveSessionChat();
     updateContextMeter();
+    setBusyState();
     renderExplorerTree();
     syncAllFileViews();
     watchWorkspaceFiles(() => syncAllFileViews());

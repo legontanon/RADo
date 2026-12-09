@@ -31,6 +31,7 @@ from tools import context_budget as tool_context_budget
 from tools import tasks as tool_tasks
 from tools import scheduler as tool_scheduler
 from tools import llama as tool_llama
+from tools import chats as tool_chats
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -56,6 +57,7 @@ TOOL_MODULES = [
     tool_tasks,
     tool_scheduler,
     tool_llama,
+    tool_chats,
 ]
 
 
@@ -194,17 +196,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
             tools = json.loads(body.decode("utf-8")).get("tools")
         except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
             return
-        if not isinstance(tools, list):
-            _log(logging.INFO, "[trace-tools] payload has no tools")
-            return
-        _log(logging.INFO, f"[trace-tools] {len(tools)} tool(s) sent to llama-server")
-        for tool in tools:
-            fn = tool.get("function", {}) if isinstance(tool, dict) else {}
-            params = fn.get("parameters", {}).get("properties", {}) if isinstance(fn.get("parameters"), dict) else {}
-            _log(logging.INFO, f"[trace-tools] {fn.get('name')}: {fn.get('description')!r}")
-            for pname, pschema in params.items():
-                desc = pschema.get("description") if isinstance(pschema, dict) else None
-                _log(logging.INFO, f"[trace-tools]   .{pname}: {desc!r}")
+        tool_chats.log_tool_definitions(tools, lambda msg: _log(logging.INFO, msg))
 
     def proxy_llama(self):
         upstream = urllib.parse.urlparse(CONFIG["llama_url"])
@@ -351,6 +343,7 @@ def main():
     parser.add_argument("--with-tasks", action="store_true", help="Enable /api/tasks (server-side Python task sandbox). Off by default.")
     parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
     parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
+    parser.add_argument("--chats-dir", default=None, help="Directory for server-side chat sessions, one JSON file each (default: a 'chats' directory next to --workspace, outside the file jail)")
     parser.add_argument("--trace-tools", action="store_true", help="Log every tool name, description and parameter description in each /v1/chat/completions payload forwarded to llama-server (noisy; for debugging)")
     args = parser.parse_args()
 
@@ -366,6 +359,9 @@ def main():
     CONFIG["max_tool_output"] = max(0, args.max_tool_output)
     CONFIG["with_tasks"] = args.with_tasks
     CONFIG["trace_tools"] = args.trace_tools
+    CONFIG["chats_dir"] = Path(args.chats_dir).resolve() if args.chats_dir else ws.parent / "chats"
+    CONFIG["log"] = _log
+    tool_chats.start(CONFIG)
     tool_scheduler.start(CONFIG)
 
     server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)
@@ -378,6 +374,7 @@ def main():
         f"  Tool output: {CONFIG['max_tool_output']} chars inline, larger saved to outputs/",
         f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}",
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
+        f"  Chats      : {tool_chats.describe()}",
         f"  Scheduler  : {tool_scheduler.describe()}",
         f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}",
     ]

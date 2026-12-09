@@ -1,7 +1,8 @@
 // state.js
-// Shared chat session state and persistence.
+// Shared chat session state. The server owns chat persistence (see chat_sync.js); saveSessions() only
+// records the active chat id locally and tells the sync layer something changed.
 
-import { KEYS, readJsonStorage, writeJsonStorage } from "./storage.js";
+import { KEYS, readJsonStorage } from "./storage.js";
 import { generateId } from "./util.js";
 
 export function createEmptySessionObject(title = "New Chat") {
@@ -24,7 +25,8 @@ export function deriveSessionTitle(text) {
     return clean.length > 38 ? clean.slice(0, 38) + "…" : clean;
 }
 
-let initialSessions = readJsonStorage(KEYS.sessions, null);
+const storedLocalSessions = readJsonStorage(KEYS.sessions, null);
+let initialSessions = storedLocalSessions;
 if (!Array.isArray(initialSessions) || initialSessions.length === 0) {
     const legacy = readJsonStorage(KEYS.legacyHistory, []);
     const first = createEmptySessionObject("New Chat");
@@ -46,14 +48,28 @@ export const state = {
     activeSessionId: initialActiveId,
     cachedFiles: [],
     middlemanOffline: false,
-    activeController: null,
-    generationSessionId: null,
     lastExactTokens: null
 };
 
+// Chats that older versions kept in localStorage; uploaded to the server once, then removed.
+export function getStoredLocalSessions() {
+    return Array.isArray(storedLocalSessions) ? storedLocalSessions : [];
+}
+
+export function clearStoredLocalSessions() {
+    localStorage.removeItem(KEYS.sessions);
+    localStorage.removeItem(KEYS.legacyHistory);
+}
+
+let persistHook = null;
+
+export function setSessionsPersistHook(fn) {
+    persistHook = fn;
+}
+
 export function saveSessions() {
-    writeJsonStorage(KEYS.sessions, state.sessions);
     localStorage.setItem(KEYS.activeSession, state.activeSessionId);
+    persistHook?.();
 }
 
 export function getActiveSession() {

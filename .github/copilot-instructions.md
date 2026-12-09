@@ -49,7 +49,7 @@ Current endpoints:
 
 ## Client-side changes
 
-- Each `public/tools/*.js` module exports `schemas` (OpenAI function-calling JSON) and handlers. Register new client tools the same way the existing modules do.
+- Each `public/tools/*.js` module exports `schemas` (OpenAI function-calling JSON) and, for browser-only tools, handlers. The agent loop runs on the server (`tools/chats.py`): API-backed tools run there via `tools/chat_tools.py` (schemas only on the client), and handlers are called only when the server forwards a tool call to the page. Register new client tools the same way the existing modules do.
 - Call `/api/*` through `apiUrl` and `apiJson` in `public/api.js` rather than raw `fetch`.
 - LLM memory lives in localStorage via `getLlmMemory` and `saveLlmMemory`.
 - Keep the client free of build tooling. Plain ES modules are used.

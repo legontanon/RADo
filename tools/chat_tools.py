@@ -1,0 +1,321 @@
+"""
+chat_tools.py — Executes the API-backed LLM tools on the server for the server-side agent loop.
+
+These tools are thin wrappers over the existing /api/* modules. A loopback shim stands in for the
+HTTP handler, so path jailing, SSRF checks and validation are exactly what a browser request gets.
+Result text matches what the browser-side handlers used to return.
+"""
+
+import datetime
+import json
+import random
+import string
+import threading
+import time
+import urllib.parse
+
+from tools import files as tool_files
+from tools import sysjournal as tool_sysjournal
+from tools import tasks as tool_tasks
+from tools import web as tool_web
+from tools.jail import JailError
+
+
+class ToolError(Exception):
+    """A tool failed; the message becomes `Error executing <tool>: <message>` in the chat."""
+
+
+class StopRequested(Exception):
+    """The user stopped the run."""
+
+
+class _Shim:
+    """Minimal stand-in for MiddlemanHandler as used by the tool modules' JSON endpoints."""
+
+    def __init__(self, body: dict | None = None):
+        self.headers: dict = {}
+        self._body = json.dumps(body or {}).encode("utf-8")
+        self.status: int | None = None
+        self.payload: dict = {}
+
+    def read_body(self) -> bytes:
+        return self._body
+
+    def read_json_body(self) -> dict:
+        return json.loads(self._body.decode("utf-8"))
+
+    def send_json(self, status: int, payload: dict) -> None:
+        self.status, self.payload = status, payload
+
+
+def _call(module, method: str, path: str, config: dict, *, query: str = "", body: dict | None = None) -> dict:
+    shim = _Shim(body)
+    fn = module.handle_post if method == "POST" else module.handle_get
+    try:
+        handled = fn(shim, path, query, config)
+    except (JailError, FileNotFoundError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+    except Exception as exc:
+        raise ToolError(f"Internal error: {exc}") from exc
+    if not handled or shim.status is None:
+        raise ToolError(f"Endpoint unavailable: {path}")
+    if shim.status >= 400:
+        raise ToolError(shim.payload.get("error") or f"HTTP {shim.status}")
+    return shim.payload
+
+
+def format_bytes(n) -> str:
+    n = n if isinstance(n, (int, float)) else 0
+    if n < 1024:
+        return f"{int(n)} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / (1024 * 1024):.2f} MB"
+
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _name_arg(args: dict) -> str | None:
+    name = args.get("name")
+    return name.strip() if isinstance(name, str) and name.strip() else None
+
+
+def _drop_none(d: dict) -> dict:
+    return {k: v for k, v in d.items() if v is not None}
+
+
+def cap_tool_output(text: str, label: str, config: dict, limit: int, changed: list | None = None) -> str:
+    """Keeps large tool output out of the chat context: over the limit it is saved under outputs/."""
+    if len(text) <= limit:
+        return text
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
+    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=4))
+    name = f"outputs/{label}_{stamp}_{suffix}.txt"
+    lines = len(text.split("\n"))
+    try:
+        rec = _call(tool_files, "POST", "/api/files/write", config, body={"name": name, "content": text, "type": "text/plain"})
+        if changed is not None:
+            changed.append(rec["name"])
+        return (f"Output exceeded the inline limit ({limit} chars) and was saved to \"{rec['name']}\" "
+                f"({rec['size']} bytes, {len(text)} chars, {lines} lines). "
+                "Read it in slices with read_user_file (start_line/end_line) only if needed.")
+    except ToolError as exc:
+        return f"{text[:limit]}\n... [truncated {len(text) - limit} chars; saving to outputs/ failed: {exc}]"
+
+
+# -----------------------------------------------------------------------------
+# File tools
+# -----------------------------------------------------------------------------
+def _list_user_files(args, ctx):
+    files = _call(tool_files, "GET", "/api/files", ctx["config"]).get("files") or []
+    if not files:
+        return "Workspace is empty."
+    return "\n".join(f"{f['name']} ({format_bytes(f.get('size'))})" for f in files)
+
+
+def _read_user_file(args, ctx):
+    name = _name_arg(args)
+    if not name:
+        return "Error: `name` is required."
+    start, end = args.get("start_line"), args.get("end_line")
+    start = start if _is_int(start) else None
+    end = end if _is_int(end) else None
+    params = {"name": name}
+    if start is not None or end is not None:
+        if start is not None:
+            params["start_line"] = start
+        if end is not None:
+            params["end_line"] = end
+        if isinstance(args.get("max_chars"), (int, float)) and not isinstance(args.get("max_chars"), bool):
+            params["max_chars"] = args["max_chars"]
+    else:
+        try:
+            offset = max(0, int(args.get("offset") or 0))
+        except (TypeError, ValueError):
+            offset = 0
+        try:
+            max_chars = max(100, int(args.get("max_chars") or 24000))
+        except (TypeError, ValueError):
+            max_chars = 24000
+        params.update(offset=offset, max_chars=max_chars)
+    data = _call(tool_files, "GET", "/api/files/read", ctx["config"], query=urllib.parse.urlencode(params))
+    if data.get("mode") == "lines":
+        nxt = f"; next_line={data['next_line']}" if data.get("next_line") else ""
+        meta = f"[{data['name']} lines {data['start_line']}-{data['end_line']} of {data['total_lines']} ({data['total_chars']} chars){nxt}]"
+    else:
+        content = data.get("content") or ""
+        nxt = f"; next_offset={data['next_offset']}" if data.get("next_offset") else ""
+        meta = f"[{data['name']} offset {data['offset']}..{data['offset'] + len(content)} of {data['total_chars']} chars ({data['total_lines']} lines){nxt}]"
+    return f"{meta}\n{data.get('content') or ''}"
+
+
+def _write_user_file(args, ctx):
+    name = _name_arg(args)
+    if not name:
+        return "Error: `name` is required."
+    if not isinstance(args.get("content"), str):
+        return "Error: `content` must be a string."
+    rec = _call(tool_files, "POST", "/api/files/write", ctx["config"],
+                body=_drop_none({"name": name, "content": args["content"], "type": args.get("type")}))
+    ctx["changed"].append(rec["name"])
+    return f"Wrote \"{rec['name']}\" ({format_bytes(rec['size'])})."
+
+
+def _patch_user_file(args, ctx):
+    name = _name_arg(args)
+    if not name:
+        return "Error: `name` is required."
+    res = _call(tool_files, "POST", "/api/files/patch", ctx["config"],
+                body=_drop_none({"name": name, "find": args.get("find"), "replace": args.get("replace"),
+                                 "replace_all": bool(args.get("replace_all"))}))
+    ctx["changed"].append(res["name"])
+    return f"Patched \"{res['name']}\" ({res['replacements']} replacement(s), {format_bytes(res['size'])})."
+
+
+def _sed_user_file(args, ctx):
+    name = _name_arg(args)
+    if not name:
+        return "Error: `name` is required."
+    if not isinstance(args.get("ops"), list):
+        return "Error: `ops` must be an array."
+    dry_run = args.get("dry_run") is not False
+    res = _call(tool_files, "POST", "/api/files/sed", ctx["config"],
+                body={"name": name, "ops": args["ops"], "dry_run": dry_run})
+    if not res.get("dry_run") and res.get("changed"):
+        ctx["changed"].append(res["name"])
+    parts = []
+    if res.get("printed"):
+        parts.append(f"{res['printed']}{'[printed output truncated]' + chr(10) if res.get('printed_truncated') else ''}")
+    if not res.get("changed"):
+        parts.append(f"No changes to \"{res['name']}\" ({res['ops_applied']} op(s) applied).")
+    elif res.get("dry_run"):
+        parts.append(f"Dry run for \"{res['name']}\" ({res['ops_applied']} op(s)); nothing written. "
+                     f"Call again with dry_run=false to apply.\n{res.get('diff')}{chr(10) + '[diff truncated]' if res.get('diff_truncated') else ''}")
+    else:
+        parts.append(f"Applied {res['ops_applied']} op(s) to \"{res['name']}\" ({format_bytes(res['size'])}).")
+    return "\n".join(parts)
+
+
+def _append_user_file(args, ctx):
+    name = _name_arg(args)
+    if not name:
+        return "Error: `name` is required."
+    res = _call(tool_files, "POST", "/api/files/append", ctx["config"], body=_drop_none({"name": name, "content": args.get("content")}))
+    ctx["changed"].append(res["name"])
+    return f"Appended {res['appended_chars']} chars to \"{res['name']}\" (total {format_bytes(res['size'])})."
+
+
+def _rename_user_file(args, ctx):
+    res = _call(tool_files, "POST", "/api/files/rename", ctx["config"],
+                body=_drop_none({"old_name": args.get("old_name"), "new_name": args.get("new_name")}))
+    ctx["changed"] += [n for n in (args.get("old_name"), res["name"]) if isinstance(n, str)]
+    return f"Renamed to \"{res['name']}\"."
+
+
+def _delete_user_file(args, ctx):
+    res = _call(tool_files, "POST", "/api/files/delete", ctx["config"], body=_drop_none({"name": args.get("name")}))
+    ctx["changed"].append(res["deleted"])
+    return f"Deleted \"{res['deleted']}\"."
+
+
+def _backup_user_file(args, ctx):
+    res = _call(tool_files, "POST", "/api/files/backup", ctx["config"],
+                body={"name": args.get("name"), "label": args.get("label") or ""})
+    ctx["changed"].append(res["name"])
+    return f"Backed up to \"{res['name']}\" ({format_bytes(res['size'])})."
+
+
+# -----------------------------------------------------------------------------
+# Web, journal, tasks
+# -----------------------------------------------------------------------------
+def _web_search(args, ctx):
+    res = _call(tool_web, "POST", "/api/web/search", ctx["config"],
+                body=_drop_none({"query": args.get("query"), "max_results": args.get("max_results")}))
+    if not res.get("results"):
+        return f"No results found for \"{res.get('query')}\"."
+    text = "\n\n".join(f"{i}. {r['title']}\n   {r['url']}\n   {r['snippet']}" for i, r in enumerate(res["results"], 1))
+    return cap_tool_output(text, "web_search", ctx["config"], ctx["max_output"], ctx["changed"])
+
+
+def _web_fetch(args, ctx):
+    res = _call(tool_web, "POST", "/api/web/fetch", ctx["config"],
+                body=_drop_none({"url": args.get("url"), "max_chars": args.get("max_chars"), "raw": args.get("raw")}))
+    links = res.get("links") or []
+    links_text = "\n\nLinks:\n" + "\n".join(f"- {l.get('text') or l.get('url')}: {l.get('url')}" for l in links[:15]) if links else ""
+    text = f"URL: {res.get('url')} (HTTP {res.get('status')})\nTitle: {res.get('title') or '(none)'}\n\n{res.get('content') or ''}{links_text}"
+    return cap_tool_output(text, "web_fetch", ctx["config"], ctx["max_output"], ctx["changed"])
+
+
+def _sysjournal_read(args, ctx):
+    params = {}
+    for key in ("unit", "since", "priority", "grep", "mode"):
+        if args.get(key):
+            params[key] = args[key]
+    if args.get("lines"):
+        params["lines"] = str(args["lines"])
+    if args.get("ignore_case"):
+        params["ignore_case"] = "1"
+    res = _call(tool_sysjournal, "GET", "/api/journal", ctx["config"], query=urllib.parse.urlencode(params))
+    if "total" in res:
+        return json.dumps({"unit": res["unit"], "total": res["total"], "by_unit": res["by_unit"], "sample": res["sample"]})
+    if not (res.get("text") or "").strip():
+        return f"No matching journal entries for unit {res.get('unit')}."
+    header = f"[showing last {res['lines']} of {res['total_matches']} matches]\n" if res.get("truncated") else ""
+    return cap_tool_output(header + res["text"], "sysjournal", ctx["config"], ctx["max_output"], ctx["changed"])
+
+
+def _format_task(res: dict) -> str:
+    parts = [
+        f"status: {'timed out' if res.get('timed_out') else 'ok' if res.get('ok') else 'failed'}",
+        f"exit_code: {res.get('exit_code')}",
+        f"duration_ms: {res.get('duration_ms')}",
+    ]
+    if res.get("error"):
+        parts.append(f"error: {res['error']}")
+    if res.get("stdout"):
+        parts.append(f"--- stdout{' (truncated)' if res.get('stdout_truncated') else ''} ---\n{res['stdout']}")
+    if res.get("stderr"):
+        parts.append(f"--- stderr{' (truncated)' if res.get('stderr_truncated') else ''} ---\n{res['stderr']}")
+    return "\n".join(parts)
+
+
+def _run_python_task(args, ctx):
+    config = ctx["config"]
+    if not config.get("with_tasks"):
+        raise ToolError("The task sandbox is disabled (start the server with --with-tasks).")
+    started = _call(tool_tasks, "POST", "/api/tasks/run", config, body=_drop_none({"code": args.get("code"), "timeout_s": args.get("timeout_s") or None}))
+    task_id = started["id"]
+    deadline = time.monotonic() + ((args.get("timeout_s") or 30) + 15)
+    stop: threading.Event = ctx["stop"]
+    while time.monotonic() < deadline:
+        if stop.wait(1.0):
+            raise StopRequested()
+        res = _call(tool_tasks, "GET", "/api/tasks/result", config, query=urllib.parse.urlencode({"id": task_id}))
+        if res.get("status") != "running":
+            return cap_tool_output(f"task {task_id}\n" + _format_task(res), "python_task", config, ctx["max_output"], ctx["changed"])
+    return f"task {task_id} is still running. Check later with the Tasks panel (id: {task_id})."
+
+
+HANDLERS = {
+    "list_user_files": _list_user_files,
+    "read_user_file": _read_user_file,
+    "write_user_file": _write_user_file,
+    "patch_user_file": _patch_user_file,
+    "sed_user_file": _sed_user_file,
+    "append_user_file": _append_user_file,
+    "rename_user_file": _rename_user_file,
+    "delete_user_file": _delete_user_file,
+    "backup_user_file": _backup_user_file,
+    "web_search": _web_search,
+    "web_fetch": _web_fetch,
+    "sysjournal_read": _sysjournal_read,
+    "run_python_task": _run_python_task,
+}
+
+
+def run(name: str, args: dict, *, config: dict, stop: threading.Event, max_output: int, changed: list) -> str:
+    """Runs a server-native tool. Workspace files it touched are appended to `changed`.
+    Raises ToolError on failure and KeyError if `name` is not server-native."""
+    return str(HANDLERS[name](args, {"config": config, "stop": stop, "max_output": max_output, "changed": changed}))

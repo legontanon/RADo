@@ -36,7 +36,8 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
 | `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
 | `--context-max-chars` | `92000` | Character cap for `/v1/chat/completions` payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables pruning. |
-| `--trace-tools` | off | Logs each tool name, description and parameter description in every `/v1/chat/completions` payload forwarded to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
+| `--chats-dir` | `chats/` next to `--workspace` | Where server-side chats are stored, one JSON file per chat. Kept outside the workspace jail, so the model's file tools cannot reach it. |
+| `--trace-tools` | off | Logs each tool name, description and parameter description in every chat request sent to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
 | `--with-tasks` | off | Enables the `/api/tasks*` endpoints (server-side Python task sandbox). When off, those paths are not served. |
 
 ## API overview
@@ -60,6 +61,13 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | GET | `/api/schedules` | List schedules from `schedules.json` with `next_run`, `last_run`, per-entry `error`, and `queued` count. |
 | GET | `/api/schedules/runs` | Recent run records, newest last. Query: `limit` (default 50). |
 | POST | `/api/schedules/run-now` | Queue a schedule to run now, including a disabled one (manual runs are authorized). Body: `{name}`. Returns `202`. Invalid schedules are rejected. Requires `X-RADo-Client: 1`. |
+| GET | `/api/chats` | Snapshot of all chats: `sessions`, `running` ids, `partials` (text streamed so far by running chats), last `notices`, and the event `seq` to resume from. |
+| GET | `/api/chats/get` | One chat plus its run state. Query: `id`. |
+| GET | `/api/chats/events` | Server-Sent Events for every chat (messages, streamed text, run start/finish, notices, browser-tool requests). Query: `client` (a page id) and `after` (the `seq` from a snapshot). Sends `resync` when the reader fell too far behind; reload the snapshot then. |
+| POST | `/api/chats/send` | Start a run. Body: `{session, text, model, sampling, max_turns, max_tool_output, system_prompt, tools}`. Returns `202`, or `409` if that chat is already running. |
+| POST | `/api/chats/stop` | Stop a run. Body: `{session}`. |
+| POST | `/api/chats/{save,delete,import}` | Store, remove or bulk-add chats (`import` skips ids the server already has). Saving a running chat changes only its title. |
+| POST | `/api/chats/tool-result` | The browser's answer to a `tool_request` event. Body: `{call_id, client, result}`. |
 | any | `/v1/*` | Streaming reverse proxy to llama-server. |
 
 All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
@@ -71,6 +79,17 @@ At UI startup, llama-server properties are loaded into persistent LLM memory und
 `llama_props`. The `get_llama_props` tool reads that snapshot; reload the UI to
 refresh it. If loading fails, the UI reports the error and removes the old snapshot.
 Properties come from `--llama-url`, not a custom chat endpoint in settings.
+
+## Server-side chats
+
+The agent loop runs in the server (`tools/chats.py`), not in the browser. The server owns the chats, stored under `--chats-dir`, and keeps working when the page is reloaded or closed. A page attaches to the `/api/chats/events` stream and renders from it; after a reload it loads a snapshot, shows the text streamed so far and carries on.
+
+- **Server-side tools:** the file, web, journal and task tools and the chat-delegation tools (`create_chat`, `send_to_chat`, `list_chats`, `read_chat`) run on the server. Their schemas still come from the page with each `send`.
+- **Browser-only tools:** `execute_js`, the Stage window tools, `get_llama_props` and the memory tools need a live page. The server forwards each call to the attached page. With no page attached the call fails at once with a "needs the browser UI" result. If the page disconnects while the call runs, it is reported as "interrupted, may or may not have completed". Either way the loop continues, and the model is told rather than the call being repeated.
+- **Stopping:** the loop ends when the model stops calling tools, when you press Stop, or when the turn limit or the repeated-call guard trips. A reload does not stop it. A stop also cuts the model stream and records a result for any tool call that did not finish, so the history stays valid.
+- **After a server restart:** tool calls that never got a result are given an "interrupted" result, so the chat can be continued. A run that was in progress is not resumed.
+- **Chat endpoint setting:** the "Chat Completions URL" setting no longer affects chats; the server always calls `--llama-url`.
+- **Migration:** chats that older versions kept in the browser's localStorage are uploaded to the server on first load, then removed from localStorage.
 
 ## Security
 
@@ -143,6 +162,10 @@ tools/web.py       web fetch and search API
 tools/tasks.py     task endpoints (/api/tasks/*)
 tools/task_runner.py  sandboxed child-process runner for tasks
 tools/scheduler.py cron scheduler for LLM prompts (/api/schedules/*)
+tools/chats.py     server-side chats: agent loop, event stream, /api/chats/*
+tools/chat_store.py  chat persistence (one JSON file per chat)
+tools/chat_tools.py  server-side execution of the file, web, journal and task tools
+tools/chat_text.py   think-tag parser, repeated-call guard, stale tool-output stubs
 public/            browser UI (index.html, main.js wiring, api/storage/state client modules, UI modules, styles.css)
 public/tools/      client-side LLM tool modules
 ```

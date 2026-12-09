@@ -6,6 +6,7 @@ import { formatBytes, formatShortTime, isHtmlFileName } from "./util.js";
 import { getApiBase } from "./api.js";
 import { getAllFiles, getAllDirectories, createDirectoryInDB, writeTextFileToDB, renameFileInDB, deleteFileFromDB } from "./files_db.js";
 import { state } from "./state.js";
+import { runningSessions } from "./run_state.js";
 import { openFilePeek, closeFilePeek, getPeekFileName, isPeekOpen, bringPeekToFront, renamePeekFile } from "./file_peek.js";
 import { on } from "./events.js";
 import * as stageTools from "./tools/window.js";
@@ -183,7 +184,7 @@ function renderExplorerTreeContents() {
             titleSpan.textContent = s.title || "Untitled";
             titleSpan.title = `${s.title} (${s.messages.length} msgs, ${formatShortTime(s.updatedAt)})`;
             lbl.appendChild(titleSpan);
-            if (s.id === state.generationSessionId) {
+            if (runningSessions.has(s.id)) {
                 const badge = document.createElement("span");
                 badge.className = "badge";
                 badge.textContent = "running";

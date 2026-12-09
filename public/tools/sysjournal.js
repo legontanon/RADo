@@ -1,6 +1,4 @@
-// Client tool: read the systemd user journal for a unit (default llama-server) via the Python middleman.
-import { apiJson } from "../api.js";
-import { capToolOutput } from "../tool_output.js";
+// Tool schema for reading the systemd user journal. It runs on the server (tools/chat_tools.py), not in the browser.
 
 export const schemas = [
     {
@@ -23,23 +21,3 @@ export const schemas = [
         }
     }
 ];
-
-export const handlers = {
-    async sysjournal_read(args, ctx) {
-        const params = new URLSearchParams();
-        if (args.unit) params.set("unit", args.unit);
-        if (args.lines) params.set("lines", String(args.lines));
-        if (args.since) params.set("since", args.since);
-        if (args.priority) params.set("priority", args.priority);
-        if (args.grep) params.set("grep", args.grep);
-        if (args.ignore_case) params.set("ignore_case", "1");
-        if (args.mode) params.set("mode", args.mode);
-        const res = await apiJson(`/api/journal?${params}`, { signal: ctx.signal });
-        if ("total" in res) {
-            return JSON.stringify({ unit: res.unit, total: res.total, by_unit: res.by_unit, sample: res.sample });
-        }
-        if (!res.text?.trim()) return `No matching journal entries for unit ${res.unit}.`;
-        const header = res.truncated ? `[showing last ${res.lines} of ${res.total_matches} matches]\n` : "";
-        return await capToolOutput(header + res.text, "sysjournal");
-    }
-};
