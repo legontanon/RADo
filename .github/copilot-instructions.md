@@ -7,7 +7,7 @@ RADo is a small, zero-dependency Python HTTP server ("KISS agent helper API") th
 - `rado.py` — entrypoint and HTTP handler (`MiddlemanHandler`). Holds `CONFIG`, `TOOL_MODULES`, CLI args, the llama reverse proxy, and static file serving.
 - `tools/files.py` — jailed workspace file API (`/api/files/*`).
 - `tools/web.py` — SSRF-hardened web fetch and DuckDuckGo search (`/api/web/*`).
-- `public/` — browser UI: `index.html`, `styles.css`, `main.js`, `api.js` (`apiUrl`, `apiJson`), `storage.js` (localStorage, LLM memory), and the other focused client modules (`settings.js`, `files_db.js`, `state.js`, `logger.js`, `util.js`, `window_drag.js`), and `public/tools/*.js` (client-side LLM tool schemas and handlers for chat, files, memory, sandbox, web, window).
+- `public/` — browser UI: `index.html`, `styles.css`, `main.js`, `api.js` (`apiUrl`, `apiJson`), `storage.js` (localStorage, LLM memory), and the other focused client modules (`settings.js`, `files_db.js`, `state.js`, `logger.js`, `util.js`, `window_drag.js`), and `public/tools/*.js` (browser-only LLM tool schemas and handlers: memory, sandbox, llama props, stage window).
 - `README.md` — minimal project description.
 
 Import convention: `rado.py` imports tool modules as `from tools import files as tool_files` (`tools/` is a namespace package with no `__init__.py`). Do not reintroduce `proxy_tools_*` names.
@@ -49,7 +49,7 @@ Current endpoints:
 
 ## Client-side changes
 
-- Each `public/tools/*.js` module exports `schemas` (OpenAI function-calling JSON) and, for browser-only tools, handlers. The agent loop runs on the server (`tools/chats.py`): API-backed tools run there via `tools/chat_tools.py` (schemas only on the client), and handlers are called only when the server forwards a tool call to the page. Register new client tools the same way the existing modules do.
+- Each `public/tools/*.js` module exports `schemas` (OpenAI function-calling JSON) and, for browser-only tools, handlers. The agent loop runs on the server (`tools/chats.py`): API-backed tools run there via `tools/chat_tools.py` with their schemas in `tools/chat_tool_schemas.json`, and client handlers are called only when the server forwards a browser-only tool call to the page. Scheduled runs (`tools/scheduler.py`) reuse the same engine. Register new browser-only tools the same way the existing modules do.
 - Call `/api/*` through `apiUrl` and `apiJson` in `public/api.js` rather than raw `fetch`.
 - LLM memory lives in localStorage via `getLlmMemory` and `saveLlmMemory`.
 - Keep the client free of build tooling. Plain ES modules are used.

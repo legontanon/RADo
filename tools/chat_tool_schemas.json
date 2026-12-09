@@ -1,0 +1,471 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "list_user_files",
+      "description": "Lists all files stored in the jailed workspace directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_user_file",
+      "description": "Reads text content from a workspace file. Supports either 1-indexed line pagination (`start_line`/`end_line`) or character slicing (`offset`/`max_chars`), and returns exact total_lines/total_chars metadata.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Exact workspace-relative filename."
+          },
+          "start_line": {
+            "type": "integer",
+            "description": "Optional 1-indexed start line (inclusive)."
+          },
+          "end_line": {
+            "type": "integer",
+            "description": "Optional 1-indexed end line (inclusive)."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Character offset when not using line pagination (default 0)."
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": "Maximum characters to return (default 24000)."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write_user_file",
+      "description": "Creates or overwrites a text file in the jailed workspace.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Workspace-relative path (subfolders allowed, e.g. src/app.js)."
+          },
+          "content": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Optional MIME type."
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "patch_user_file",
+      "description": "Performs a targeted search-and-replace inside an existing workspace file without rewriting the whole file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "find": {
+            "type": "string",
+            "description": "Exact substring to match."
+          },
+          "replace": {
+            "type": "string",
+            "description": "Replacement text."
+          },
+          "replace_all": {
+            "type": "boolean",
+            "description": "Replace all occurrences (default false; errors if ambiguous)."
+          }
+        },
+        "required": [
+          "name",
+          "find",
+          "replace"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sed_user_file",
+      "description": "Sed-style editor for a workspace file. Applies ops in order; line numbers are 1-based and refer to the file as already edited by earlier ops. An end_line beyond the file is clamped to its last line if the range starts within the file. Defaults to dry_run=true, which returns a unified diff without writing. Call again with dry_run=false to apply. Ops: print (start_line/end_line optional, default whole file; returns the lines numbered, does not change the file), substitute (regex pattern, Python re replacement syntax such as \\1, optional global, ignore_case, start_line/end_line), delete (start_line, optional end_line), replace (start_line, text), insert (after_line 0..N, text).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "print",
+                    "substitute",
+                    "delete",
+                    "replace",
+                    "insert"
+                  ]
+                },
+                "pattern": {
+                  "type": "string"
+                },
+                "replacement": {
+                  "type": "string"
+                },
+                "global": {
+                  "type": "boolean"
+                },
+                "ignore_case": {
+                  "type": "boolean"
+                },
+                "start_line": {
+                  "type": "integer"
+                },
+                "end_line": {
+                  "type": "integer"
+                },
+                "after_line": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op"
+              ]
+            }
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Preview only when true (default true)."
+          }
+        },
+        "required": [
+          "name",
+          "ops"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "append_user_file",
+      "description": "Appends text to a workspace file (creates the file if it does not exist).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "rename_user_file",
+      "description": "Renames or moves a file within the jailed workspace.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "old_name": {
+            "type": "string"
+          },
+          "new_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "old_name",
+          "new_name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_user_file",
+      "description": "Deletes a file from the jailed workspace.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "backup_user_file",
+      "description": "Creates a timestamped backup snapshot of a workspace file under backups/.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "Optional short milestone label (e.g. 'v1_working')."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_search",
+      "description": "Searches the web via DuckDuckGo through the Python middleman.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "1-15 (default 8)."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_fetch",
+      "description": "Fetches a public HTTP/HTTPS URL via the Python middleman and extracts readable text and links.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": "Default 16000 (max 60000)."
+          },
+          "raw": {
+            "type": "boolean",
+            "description": "If true, return raw response body instead of HTML-to-text."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sysjournal_read",
+      "description": "Reads recent systemd user journal entries for a unit (read-only). Use to diagnose llama-server or other service problems.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "description": "Unit name without .service. Must be one of the units configured on the server (default: the first configured unit, usually llama-server)."
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Max lines to return, 1-2000 (default 200). The newest matches are kept; total_matches reports the full count."
+          },
+          "since": {
+            "type": "string",
+            "description": "Optional journalctl --since value, e.g. '1 hour ago' or '2026-12-07 00:00'."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "emerg",
+              "alert",
+              "crit",
+              "err",
+              "warning",
+              "notice",
+              "info",
+              "debug"
+            ],
+            "description": "Minimum severity. Use 'warning' to skip routine info lines (e.g. llama.cpp timing spam)."
+          },
+          "grep": {
+            "type": "string",
+            "description": "Optional regex (Python syntax); only lines matching it are returned (max 200 chars), e.g. 'CUDA|OOM|failed'."
+          },
+          "ignore_case": {
+            "type": "boolean",
+            "description": "Make grep case-insensitive (default false)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "lines",
+              "count"
+            ],
+            "description": "'lines' (default) returns text. 'count' returns only total, by_unit, and a 5-line sample, which is cheap for health checks."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_python_task",
+      "description": "Runs a Python 3 script in the server-side sandbox (isolated interpreter, workspace-jailed file access, read-only journal via the `rado` helper module) and returns its stdout, stderr and exit code. Requires the server to be started with --with-tasks.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Complete Python source to execute. Print results to stdout."
+          },
+          "timeout_s": {
+            "type": "integer",
+            "description": "Max run time in seconds, 1-120 (default 30)."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "create_chat",
+      "description": "Spawns a separate worker chat session for task delegation. If `initial_message` is provided, runs it immediately and returns its session_id and final reply.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short title for the delegated chat."
+          },
+          "system_prompt": {
+            "type": "string",
+            "description": "Optional specialized instructions appended after the base system prompt."
+          },
+          "initial_message": {
+            "type": "string",
+            "description": "Optional initial task prompt to run right away."
+          },
+          "max_turns": {
+            "type": "integer",
+            "description": "Max tool-loop turns for the worker (1-12, default 6)."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "send_to_chat",
+      "description": "Sends a message to an existing chat session, runs its agent loop, and returns its final reply.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "max_turns": {
+            "type": "integer",
+            "description": "Max tool-loop turns (1-12, default 6)."
+          }
+        },
+        "required": [
+          "session_id",
+          "message"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_chats",
+      "description": "Lists all chat sessions (id, title, parentId, message count).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_chat",
+      "description": "Reads recent messages from another chat session.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "tail_messages": {
+            "type": "integer",
+            "description": "Number of trailing messages (default 12)."
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    }
+  }
+]

@@ -4,11 +4,16 @@ Server-side scheduled LLM queries.
 Jobs live in workspace/schedules.json and are re-read on every tick, so edits apply without a restart:
 
     {"schedules": [{"name": "daily-news", "cron": "0 8 * * *", "prompt": "...",
-                    "output": "scheduler/out/daily-news.md", "enabled": true, "use_tools": false}]}
+                    "output": "scheduler/out/daily-news.md", "enabled": true, "use_tools": false,
+                    "max_turns": 6, "keep_chats": 10}]}
 
 - Cron is 5 fields (minute hour day-of-month month day-of-week) in server local time.
-- Each run calls llama-server /v1/chat/completions and writes the reply to `output` (jailed).
-- Sandbox tool use (run_python_task) is allowed only when the server runs with --with-tasks.
+- Each run is a server-side chat (tools/chats.py): it is stored, shows up in the UI's chat list and streams
+  live like any chat. Its final reply is written to `output` (jailed).
+- `use_tools` gives the run the server-side tools (files, web, journal, chat delegation, and the Python
+  task sandbox when the server runs with --with-tasks). Browser-only tools are never offered.
+- The last turn is sent without tools so the run ends in text. `max_turns` (1-50, default 6) caps the turns.
+- Only the newest `keep_chats` (0-1000, default 10) chats of a schedule are kept; 0 keeps them all.
 - Each run appends one JSON line to workspace/scheduler/runs.jsonl.
 - One worker thread runs jobs FIFO, so runs never overlap.
 - Missed slots: if a schedule has a run in the log and a slot was missed while the server was down,
@@ -22,10 +27,9 @@ import queue
 import re
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
-from tools import tasks as tool_tasks
+from tools import chats as tool_chats
 from tools.jail import JailError, resolve_jailed_path
 
 SCHEDULES_FILE = "schedules.json"
@@ -33,30 +37,15 @@ RUNS_FILE = "scheduler/runs.jsonl"
 DEFAULT_OUTPUT_DIR = "scheduler/out"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 TICK_S = 15
-CHAT_TIMEOUT_S = 600
-MAX_TOOL_ROUNDS = 5
+DEFAULT_MAX_TURNS = 6
+MAX_TURNS = 50
+DEFAULT_KEEP_CHATS = 10
+MAX_KEEP_CHATS = 1000
 MAX_PENDING = 100
 MAX_SEARCH_MINUTES = 366 * 24 * 60
-TOOL_WAIT_MARGIN_S = 30
 
 # (min, max) for minute, hour, day-of-month, month, day-of-week (7 is folded to Sunday = 0)
 FIELD_RANGES = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
-
-RUN_PYTHON_TASK_SCHEMA = {
-    "type": "function",
-    "function": {
-        "name": "run_python_task",
-        "description": "Runs a Python 3 script in the server-side sandbox and returns its stdout, stderr and exit code.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "code": {"type": "string", "description": "Complete Python source to execute. Print results to stdout."},
-                "timeout_s": {"type": "integer", "description": "Max run time in seconds, 1-120 (default 30)."},
-            },
-            "required": ["code"],
-        },
-    },
-}
 
 log = logging.getLogger("rado.scheduler")
 
@@ -137,9 +126,17 @@ class Cron:
 # -----------------------------------------------------------------------------
 # schedules.json and run log
 # -----------------------------------------------------------------------------
+def _int_field(raw: dict, key: str, default: int, lo: int, hi: int) -> int:
+    value = raw.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+        raise ValueError(f"{key} must be an integer from {lo} to {hi}")
+    return value
+
+
 def _normalize(raw, seen: set[str], ws: Path) -> dict:
     entry = {"name": None, "cron": None, "prompt": None, "output": None,
-             "enabled": True, "use_tools": False, "error": None, "compiled": None}
+             "enabled": True, "use_tools": False, "max_turns": DEFAULT_MAX_TURNS,
+             "keep_chats": DEFAULT_KEEP_CHATS, "error": None, "compiled": None}
     if not isinstance(raw, dict):
         entry["error"] = "schedule entry must be an object"
         return entry
@@ -164,6 +161,8 @@ def _normalize(raw, seen: set[str], ws: Path) -> dict:
         entry["output"] = output
         entry["enabled"] = bool(raw.get("enabled", True))
         entry["use_tools"] = bool(raw.get("use_tools", False))
+        entry["max_turns"] = _int_field(raw, "max_turns", DEFAULT_MAX_TURNS, 1, MAX_TURNS)
+        entry["keep_chats"] = _int_field(raw, "keep_chats", DEFAULT_KEEP_CHATS, 0, MAX_KEEP_CHATS)
     except ValueError as exc:
         entry["error"] = str(exc)
         entry["compiled"] = None
@@ -215,77 +214,20 @@ def _last_cron_slot(runs: list[dict], name: str) -> str | None:
 # -----------------------------------------------------------------------------
 # LLM call with optional sandbox tool use
 # -----------------------------------------------------------------------------
-def _post_chat(llama_url: str, body: dict) -> dict:
-    req = urllib.request.Request(
-        f"{llama_url}/v1/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=CHAT_TIMEOUT_S) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def _prune_chats(name: str, keep: int) -> None:
+    """Deletes the oldest finished chats of a schedule beyond `keep`."""
+    if keep <= 0:
+        return
+    mine = [c for c in tool_chats.list_chats_meta() if c["schedule"] == name and not c["running"]]
+    for old in sorted(mine, key=lambda c: c["createdAt"], reverse=True)[keep:]:
+        tool_chats.delete_chat(old["id"])
 
 
-def _run_tool(call: dict, config: dict) -> str:
-    fn = call.get("function") or {}
-    if fn.get("name") != "run_python_task":
-        return f"error: unknown tool '{fn.get('name')}'"
-    try:
-        args = json.loads(fn.get("arguments") or "{}")
-    except json.JSONDecodeError:
-        return "error: arguments are not valid JSON"
-    code = args.get("code")
-    if not isinstance(code, str) or not code.strip():
-        return "error: `code` must be a non-empty string"
-    if len(code) > tool_tasks.MAX_CODE_CHARS:
-        return f"error: `code` exceeds {tool_tasks.MAX_CODE_CHARS} characters"
-    try:
-        timeout_s = max(1, min(tool_tasks.MAX_TIMEOUT_S, int(args.get("timeout_s", tool_tasks.DEFAULT_TIMEOUT_S))))
-    except (TypeError, ValueError):
-        return "error: `timeout_s` must be an integer"
-
-    ws = config["workspace"]
-    started = tool_tasks.start_task(ws, code, timeout_s, config)
-    deadline = time.monotonic() + timeout_s + TOOL_WAIT_MARGIN_S
-    while True:
-        res = tool_tasks.read_result(ws, started["id"])
-        if res and res.get("status") == "finished":
-            break
-        if time.monotonic() > deadline:
-            return f"error: task {started['id']} did not finish in time"
-        time.sleep(0.5)
-    parts = [
-        f"status: {'timed out' if res.get('timed_out') else 'ok' if res.get('ok') else 'failed'}",
-        f"exit_code: {res.get('exit_code')}",
-    ]
-    if res.get("error"):
-        parts.append(f"error: {res['error']}")
-    if res.get("stdout"):
-        parts.append(f"--- stdout ---\n{res['stdout']}")
-    if res.get("stderr"):
-        parts.append(f"--- stderr ---\n{res['stderr']}")
-    return "\n".join(parts)
-
-
-def run_chat(sched: dict, config: dict) -> tuple[str, int]:
-    """Returns (reply text, number of tool calls made)."""
-    tools = [RUN_PYTHON_TASK_SCHEMA] if sched["use_tools"] and config.get("with_tasks") else None
-    messages: list[dict] = [{"role": "user", "content": sched["prompt"]}]
-    tool_calls_made = 0
-    for rnd in range(MAX_TOOL_ROUNDS + 1):
-        # Last round is sent without tools so the model must answer in text.
-        body = {"messages": messages, "stream": False}
-        if tools and rnd < MAX_TOOL_ROUNDS:
-            body["tools"] = tools
-        msg = _post_chat(config["llama_url"], body)["choices"][0]["message"]
-        calls = msg.get("tool_calls") or []
-        if not calls or not (tools and rnd < MAX_TOOL_ROUNDS):
-            return msg.get("content") or "", tool_calls_made
-        messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
-        for call in calls:
-            tool_calls_made += 1
-            messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": _run_tool(call, config)})
-    return "", tool_calls_made  # unreachable: the final round always returns
+def run_chat(sched: dict, stamp: str) -> dict:
+    """Runs the schedule's prompt as a stored server-side chat. Returns {"session", "reply", "tool_calls"}."""
+    cfg = tool_chats.scheduled_cfg(sched["use_tools"])
+    return tool_chats.run_to_completion(f"⏰ {sched['name']} · {stamp.replace('T', ' ')}", sched["prompt"], cfg,
+                                        sched["max_turns"], schedule=sched["name"])
 
 
 # -----------------------------------------------------------------------------
@@ -296,20 +238,25 @@ def _execute_job(job: dict, config: dict) -> None:
     name = job["name"]
     record = {"schedule": name, "trigger": job["trigger"], "scheduled_for": job["scheduled_for"],
               "started_at": datetime.datetime.now().isoformat(timespec="seconds")}
+    sched = None
     try:
         sched = next((e for e in read_schedules(ws) if e["name"] == name), None)
         # A manual run is an explicit authorization, so it may start a disabled schedule.
         if sched is None or sched["error"] or (not sched["enabled"] and job["trigger"] != "manual"):
             raise RuntimeError("schedule is missing, invalid, or disabled")
         log.info("RADo scheduler: running %s (%s)", name, job["trigger"])
-        text, tool_calls = run_chat(sched, config)
+        result = run_chat(sched, record["started_at"])
+        record["chat"] = result["session"]
         out = resolve_jailed_path(ws, sched["output"])
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(text, encoding="utf-8")
-        record.update(ok=True, output=sched["output"], tool_calls=tool_calls, error=None)
+        out.write_text(result["reply"], encoding="utf-8")
+        record.update(ok=True, output=sched["output"], tool_calls=result["tool_calls"], error=None)
     except Exception as exc:
         log.warning("RADo scheduler: %s failed: %s", name, exc)
         record.update(ok=False, output=None, tool_calls=0, error=str(exc))
+        record.setdefault("chat", getattr(exc, "chat_id", None))
+    if sched is not None and not sched["error"]:
+        _prune_chats(name, sched["keep_chats"])
     record["finished_at"] = datetime.datetime.now().isoformat(timespec="seconds")
     _append_run(ws, record)
 
@@ -406,13 +353,13 @@ def describe() -> str:
         count = len(read_schedules(ws))
     except Exception as exc:
         return f"{SCHEDULES_FILE} unreadable ({exc})"
-    return f"{count} schedule(s) from {SCHEDULES_FILE}; tools {'allowed' if _config.get('with_tasks') else 'off'}"
+    return f"{count} schedule(s) from {SCHEDULES_FILE}"
 
 
 # -----------------------------------------------------------------------------
 # HTTP
 # -----------------------------------------------------------------------------
-def _view(entry: dict, ws: Path, runs: list[dict], with_tasks: bool, now: datetime.datetime) -> dict:
+def _view(entry: dict, runs: list[dict], now: datetime.datetime) -> dict:
     last = next((r for r in reversed(runs) if r.get("schedule") == entry["name"]), None)
     next_run = None
     if entry["compiled"] and entry["enabled"]:
@@ -421,7 +368,9 @@ def _view(entry: dict, ws: Path, runs: list[dict], with_tasks: bool, now: dateti
         "name": entry["name"],
         "cron": entry["cron"],
         "enabled": entry["enabled"],
-        "use_tools": entry["use_tools"] and with_tasks,
+        "use_tools": entry["use_tools"],
+        "max_turns": entry["max_turns"],
+        "keep_chats": entry["keep_chats"],
         "output": entry["output"],
         "error": entry["error"],
         "next_run": next_run,
@@ -440,7 +389,7 @@ def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
         runs = _read_runs(ws)
         now = datetime.datetime.now()
         handler.send_json(200, {
-            "schedules": [_view(e, ws, runs, bool(config.get("with_tasks")), now) for e in schedules],
+            "schedules": [_view(e, runs, now) for e in schedules],
             "error": error,
             "queued": _queue.qsize(),
         })

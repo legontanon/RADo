@@ -153,7 +153,7 @@ async function init() {
         log.api.warn("Could not load llama-server properties.", err);
         appendSystemMessage(`Could not load llama-server properties: ${err.message}`, true);
     });
-    log.system.info(`RADo Modular Frontend ready (${getTools().length} tools loaded). Type dbg.help() for logger commands.`);
+    log.system.info(`RADo Modular Frontend ready (${getTools().length} browser tools loaded). Type dbg.help() for logger commands.`);
 }
 
 init();

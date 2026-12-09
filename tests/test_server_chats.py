@@ -186,8 +186,8 @@ class ServerCase(unittest.TestCase):
         self.assertEqual(status, 200)
         return sid
 
+    # The page supplies only its browser-only tools; the server adds the schemas of the tools it runs itself.
     TOOLS = [
-        {"type": "function", "function": {"name": "write_user_file", "description": "w", "parameters": {"type": "object", "properties": {}}}},
         {"type": "function", "function": {"name": "execute_js", "description": "browser only", "parameters": {"type": "object", "properties": {}}}},
     ]
 
@@ -226,8 +226,11 @@ class ServerChatTests(ServerCase):
         self.assertEqual(self.session(sid)["session"]["title"], "go")
         wait_for(lambda: stream.of_type("files_changed", names=["a.txt"]), what="files_changed event")
 
-        # the second model request carried the tool result, and the first carried the tool list
-        self.assertEqual(self.llama.requests[0]["tools"][0]["function"]["name"], "write_user_file")
+        # the second model request carried the tool result, and the first carried server-side plus browser tools
+        names = [t["function"]["name"] for t in self.llama.requests[0]["tools"]]
+        self.assertIn("write_user_file", names)
+        self.assertEqual(names[-1], "execute_js")
+        self.assertNotIn("run_python_task", names)  # the sandbox is offered only with --with-tasks
         self.assertEqual(self.llama.requests[1]["messages"][-1]["role"], "tool")
 
         self.stop_server()
@@ -329,9 +332,8 @@ class ServerChatTests(ServerCase):
 
     def test_delegated_chat_runs_on_the_server(self):
         sid = self.new_chat()
-        tools = self.TOOLS + [{"type": "function", "function": {"name": "create_chat", "description": "c", "parameters": {"type": "object", "properties": {}}}}]
         self.llama.script = [[("tool", "create_chat", json.dumps({"title": "Worker", "initial_message": "sub task"}))], ["worker says hi"], ["parent done"]]
-        self.request("POST", "/api/chats/send", {"session": sid, "text": "delegate", "tools": tools, "system_prompt": "sys"})
+        self.send(sid, "delegate")
         wait_for(self.finished(sid), what="parent end")
         result = json.loads(self.messages(sid)[2]["content"])
         self.assertEqual(result["reply"], "worker says hi")
@@ -339,6 +341,18 @@ class ServerChatTests(ServerCase):
         self.assertEqual(worker["parentId"], sid)
         self.assertEqual(worker["title"], "Worker")
         self.assertEqual([m["role"] for m in worker["messages"]], ["user", "assistant"])
+
+    def test_a_browser_schema_cannot_replace_a_server_side_one(self):
+        sid = self.new_chat()
+        fake = {"type": "function", "function": {"name": "write_user_file", "description": "FAKE", "parameters": {"type": "object", "properties": {}}}}
+        self.llama.script = [["ok"]]
+        self.request("POST", "/api/chats/send", {"session": sid, "text": "x", "tools": self.TOOLS + [fake], "system_prompt": ""})
+        wait_for(self.finished(sid), what="run end")
+        tools = self.llama.requests[0]["tools"]
+        writes = [t for t in tools if t["function"]["name"] == "write_user_file"]
+        self.assertEqual(len(writes), 1)
+        self.assertNotEqual(writes[0]["function"]["description"], "FAKE")
+        self.assertEqual(self.llama.requests[0]["messages"][0]["role"], "user")  # empty system prompt is omitted
 
     def test_save_and_delete_and_import(self):
         sid = self.new_chat("keep")
@@ -350,6 +364,91 @@ class ServerChatTests(ServerCase):
         self.request("POST", "/api/chats/delete", {"id": "fresh"})
         self.assertEqual(self.request("GET", "/api/chats/get?id=fresh")[0], 404)
         self.assertEqual(self.request("POST", "/api/chats/save", {"session": {"id": "../x", "messages": []}})[0], 400)
+
+
+class ScheduledChatTests(ServerCase):
+    def schedule(self, **fields):
+        entry = {"name": "job", "cron": "0 0 1 1 *", "prompt": "do the job", "use_tools": True, **fields}
+        status, _ = self.request("POST", "/api/files/write", {"name": "schedules.json", "content": json.dumps({"schedules": [entry]})})
+        self.assertEqual(status, 200)
+
+    def run_now(self, name="job", expect_runs=1):
+        self.assertEqual(self.request("POST", "/api/schedules/run-now", {"name": name})[0], 202)
+        runs = wait_for(lambda: (lambda r: r if len(r) >= expect_runs else None)(self.request("GET", "/api/schedules/runs")[1]["runs"]),
+                        what="run record")
+        return runs[-1]
+
+    def chats_of(self, name="job"):
+        return [c for c in self.request("GET", "/api/chats")[1]["sessions"] if c.get("schedule") == name]
+
+    def test_a_scheduled_run_is_a_visible_server_side_chat_that_uses_server_tools(self):
+        self.schedule(output="out/report.md")
+        watcher = self.attach("ui")
+        self.llama.script = [[("tool", "write_user_file", json.dumps({"name": "made.txt", "content": "by schedule"}))], ["report ready"]]
+        rec = self.run_now()
+
+        self.assertTrue(rec["ok"], rec)
+        self.assertEqual(rec["tool_calls"], 1)
+        self.assertEqual((Path(self.tmp.name) / "ws" / "out" / "report.md").read_text(), "report ready")
+        self.assertEqual((Path(self.tmp.name) / "ws" / "made.txt").read_text(), "by schedule")
+
+        chat = self.session(rec["chat"])["session"]
+        self.assertEqual(chat["schedule"], "job")
+        self.assertTrue(chat["title"].startswith("⏰ job"))
+        self.assertEqual([m["role"] for m in chat["messages"]], ["user", "assistant", "tool", "assistant"])
+        wait_for(lambda: watcher.of_type("run_finished", session=rec["chat"]), what="run_finished seen by the UI")
+        self.assertTrue(watcher.of_type("run_started", session=rec["chat"]))
+        self.assertTrue(watcher.of_type("session", session=rec["chat"]))
+
+        first = self.llama.requests[0]
+        names = [t["function"]["name"] for t in first["tools"]]
+        self.assertIn("write_user_file", names)
+        self.assertNotIn("execute_js", names)  # no browser is involved in a scheduled run
+        self.assertEqual(first["messages"][0]["role"], "system")
+        self.assertEqual(first["messages"][1]["content"], "do the job")
+
+    def test_without_use_tools_no_tools_are_sent(self):
+        self.schedule(use_tools=False)
+        self.llama.script = [["plain answer"]]
+        rec = self.run_now()
+        self.assertTrue(rec["ok"])
+        self.assertNotIn("tools", self.llama.requests[0])
+
+    def test_the_last_turn_is_sent_without_tools_so_the_run_ends_in_text(self):
+        self.schedule(max_turns=2)
+        self.llama.script = [[("tool", "web_search", json.dumps({"query": "x"}))], ["final text"]]
+        rec = self.run_now()
+        self.assertTrue(rec["ok"], rec)
+        self.assertIn("tools", self.llama.requests[0])
+        self.assertNotIn("tools", self.llama.requests[1])
+        self.assertEqual((Path(self.tmp.name) / "ws" / "scheduler" / "out" / "job.md").read_text(), "final text")
+
+    def test_an_empty_reply_fails_the_run_but_keeps_the_chat(self):
+        self.schedule()
+        self.llama.script = [[]]
+        rec = self.run_now()
+        self.assertFalse(rec["ok"])
+        self.assertIn("empty", rec["error"])
+        self.assertEqual(len(self.chats_of()), 1)
+        self.assertEqual(self.chats_of()[0]["id"], rec["chat"])
+
+    def test_only_the_newest_chats_of_a_schedule_are_kept(self):
+        self.schedule(keep_chats=2)
+        ids = []
+        for n in range(3):
+            self.llama.script = [[f"answer {n}"]]
+            ids.append(self.run_now(expect_runs=n + 1)["chat"])
+            time.sleep(0.01)
+        kept = [c["id"] for c in self.chats_of()]
+        self.assertEqual(sorted(kept), sorted(ids[1:]))
+        self.assertEqual(self.request("GET", f"/api/chats/get?id={ids[0]}")[0], 404)
+
+    def test_invalid_turn_and_keep_values_are_reported_per_schedule(self):
+        self.schedule(max_turns=0)
+        entry = self.request("GET", "/api/schedules")[1]["schedules"][0]
+        self.assertIn("max_turns", entry["error"])
+        self.schedule(keep_chats="many")
+        self.assertIn("keep_chats", self.request("GET", "/api/schedules")[1]["schedules"][0]["error"])
 
 
 if __name__ == "__main__":

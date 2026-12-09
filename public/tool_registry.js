@@ -5,24 +5,15 @@ import { setServerMaxToolOutput } from "./settings.js";
 
 import * as memoryTools from "./tools/memory.js";
 import * as llamaTools from "./tools/llama.js";
-import * as fileTools from "./tools/files.js";
-import * as webTools from "./tools/web.js";
-import * as sysjournalTools from "./tools/sysjournal.js";
 import * as sandboxTools from "./tools/sandbox.js";
-import * as pythonTaskTools from "./tools/tasks.js";
 import * as stageTools from "./tools/window.js";
-import * as chatTools from "./tools/chat.js";
 
+// Browser-only tools. The server runs the rest itself and supplies their schemas (tools/chat_tool_schemas.json).
 const TOOL_COLLECTIONS = [
     sandboxTools,
     memoryTools,
     llamaTools,
-    fileTools,
-    webTools,
-    sysjournalTools,
-    pythonTaskTools,
-    stageTools,
-    chatTools
+    stageTools
 ];
 
 const TASKS_PROMPT_LINE = "- `run_python_task`: Runs a Python 3 script in the server-side sandbox and returns stdout/stderr/exit code. Use it to test Python code or inspect data in the workspace.";

@@ -5,7 +5,11 @@ The server owns chat sessions (tools/chat_store.py) and runs the model/tool loop
 thread per chat. Browsers attach to one Server-Sent Events stream (/api/chats/events) that carries
 every chat's events, and render from it.
 
+Scheduled runs (tools/scheduler.py) use the same engine through run_to_completion().
+
 Tools:
+  - The schemas of the server-side tools live in tools/chat_tool_schemas.json and are added to every run;
+    the browser only supplies the schemas of its own browser-only tools.
   - API-backed tools (files, web, journal, tasks) and the chat-delegation tools run on the server.
   - Browser-only tools (sandbox, stage window, memory, ...) are forwarded to the attached browser
     as `tool_request` events. With no browser attached they fail immediately with an "unavailable"
@@ -46,6 +50,12 @@ from tools.chat_tools import StopRequested, ToolError
 
 _fallback_log = logging.getLogger("rado.chats")
 
+SCHEMAS_FILE = Path(__file__).with_name("chat_tool_schemas.json")
+TASKS_TOOL = "run_python_task"
+SCHEDULED_SYSTEM_PROMPT = (
+    "You are RADo running a scheduled job unattended. Nobody can answer questions while you work, so do not ask any. "
+    "Complete the task with the tools you have and finish with the final result written in Markdown."
+)
 MAX_DELEGATION_DEPTH = 3
 EVENT_RING = 6000
 KEEPALIVE_S = 15
@@ -186,6 +196,12 @@ def describe() -> str:
 # -----------------------------------------------------------------------------
 # Session helpers
 # -----------------------------------------------------------------------------
+def native_tool_schemas(config: dict) -> list[dict]:
+    """Schemas of the tools the server runs itself; the task sandbox is offered only with --with-tasks."""
+    schemas = json.loads(SCHEMAS_FILE.read_text(encoding="utf-8"))
+    return [t for t in schemas if t["function"]["name"] != TASKS_TOOL or config.get("with_tasks")]
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -362,7 +378,7 @@ def _api_messages(sess: dict, cfg: dict) -> list:
     sys_text = cfg["system_prompt"]
     if sess.get("systemPrompt"):
         sys_text = f"{sys_text}\n\nDELEGATED WORKER INSTRUCTIONS:\n{sess['systemPrompt']}"
-    msgs = [{"role": "system", "content": sys_text}]
+    msgs = [{"role": "system", "content": sys_text}] if sys_text else []
     for m in sess["messages"]:
         role = m.get("role")
         if role == "user":
@@ -377,7 +393,7 @@ def _api_messages(sess: dict, cfg: dict) -> list:
                          "_toolName": m.get("_toolName")})
     msgs = [{k: v for k, v in m.items() if k != "_toolName"} for m in stub_old_tool_results(msgs)]
     cap = _config.get("context_max_chars", 0)
-    if cap > 0:
+    if cap > 0 and msgs:
         pruned = context_budget.enforce_context_budget(msgs, cap)
         if pruned != msgs:
             _log(logging.INFO, f"[context-budget] pruned chat payload: {len(msgs)} -> {len(pruned)} messages (cap {cap} chars)")
@@ -530,8 +546,10 @@ def _run_turns(run: Run, user_text: str, *, depth: int, max_turns: int, cfg: dic
             api_messages = _api_messages(sess, cfg)
             run.partial = {"content": "", "reasoning": ""}
             hub.publish("turn_start", session=sid)
+        # A run that must end in text gets no tools on its last turn, so the model has to answer.
+        turn_cfg = {**cfg, "tools": []} if cfg.get("final_turn_text") and turn == max_turns - 1 else cfg
         try:
-            res = _stream_completion(api_messages, cfg, run)
+            res = _stream_completion(api_messages, turn_cfg, run)
         finally:
             with hub.cond:
                 run.partial = {"content": "", "reasoning": ""}
@@ -596,6 +614,72 @@ def _thread_main(run: Run, text: str, max_turns: int, cfg: dict) -> None:
         _end_run(sid)
 
 
+def scheduled_cfg(use_tools: bool, model: str = "local-rado") -> dict:
+    """Run settings for an unattended scheduled job: no browser, so only server-side tools (or none)."""
+    tools = native_tool_schemas(_config) if use_tools else []
+    return {
+        "model": model, "sampling": {}, "tools": tools,
+        "tool_names": {t["function"]["name"] for t in tools},
+        "max_output": _config.get("max_tool_output", 16_000),
+        "system_prompt": SCHEDULED_SYSTEM_PROMPT,
+        "final_turn_text": True,
+    }
+
+
+def run_to_completion(title: str, prompt: str, cfg: dict, max_turns: int, *, schedule: str | None = None) -> dict:
+    """Creates a chat, runs `prompt` in it to the end on the calling thread and returns
+    {"session": id, "reply": text, "tool_calls": n}. The chat is a normal stored chat, visible in the UI.
+    Raises RuntimeError if the run produced no reply."""
+    now = _now_ms()
+    sess = normalize_session({"id": _new_id("sess"), "title": title, "customTitle": True, "createdAt": now,
+                              "updatedAt": now, "messages": [], **({"schedule": schedule} if schedule else {})})
+    with hub.cond:
+        store.put(sess)
+        hub.publish("session", session=sess["id"], updatedAt=sess["updatedAt"])
+    run = _begin_run(sess["id"], StopToken())
+    try:
+        reply = _run_turns(run, prompt, depth=0, max_turns=max_turns, cfg=cfg)
+    except StopRequested:
+        _notice(sess["id"], "Generation aborted.")
+        err = RuntimeError("the chat was stopped or deleted")
+        err.chat_id = sess["id"]
+        raise err
+    except Exception as exc:
+        _notice(sess["id"], f"Request failed: {exc}", True)
+        exc.chat_id = sess["id"]
+        raise
+    finally:
+        _end_run(sess["id"])
+    final = store.snapshot(sess["id"]) or sess
+    calls = sum(len(m.get("tool_calls") or []) for m in final["messages"] if m.get("role") == "assistant")
+    if not reply.strip():
+        notice = hub.notices.get(sess["id"])
+        err = RuntimeError(notice["text"] if notice else "the model returned an empty reply")
+        err.chat_id = sess["id"]
+        raise err
+    return {"session": sess["id"], "reply": reply, "tool_calls": calls}
+
+
+def delete_chat(sid: str) -> bool:
+    """Deletes a chat (stopping it if it is running) and tells attached pages."""
+    with hub.cond:
+        run = hub.runs.get(sid)
+        if run:
+            run.stop.set()
+        existed = store.delete(sid)
+        hub.notices.pop(sid, None)
+        if existed:
+            hub.publish("session_deleted", session=sid)
+        return existed
+
+
+def list_chats_meta() -> list[dict]:
+    """Id, createdAt, schedule and running flag of every chat, newest first."""
+    with hub.cond:
+        return [{"id": s["id"], "createdAt": s.get("createdAt", 0), "schedule": s.get("schedule"), "running": s["id"] in hub.runs}
+                for s in store.list_snapshots()]
+
+
 def start_run(sid: str, text: str, max_turns: int, cfg: dict) -> None:
     run = _begin_run(sid, StopToken())
     threading.Thread(target=_thread_main, args=(run, text, max_turns, cfg), name=f"chat-{sid}", daemon=True).start()
@@ -617,10 +701,17 @@ def _snapshot(only: str | None = None) -> dict:
         }
 
 
+def _merge_tools(native: list[dict], extra: list[dict]) -> list[dict]:
+    """Server-side schemas first; a browser-supplied schema never replaces one of them."""
+    taken = {t["function"]["name"] for t in native}
+    return native + [t for t in extra if (t.get("function") or {}).get("name") not in taken]
+
+
 def _build_cfg(body: dict) -> dict:
-    tools = body.get("tools") or []
-    if not isinstance(tools, list) or not all(isinstance(t, dict) for t in tools):
+    extra = body.get("tools") or []
+    if not isinstance(extra, list) or not all(isinstance(t, dict) for t in extra):
         raise ValueError("`tools` must be a list of tool definitions.")
+    tools = _merge_tools(native_tool_schemas(_config), extra)
     names = {(t.get("function") or {}).get("name") for t in tools}
     sampling = body.get("sampling") or {}
     if not isinstance(sampling, dict):
@@ -783,15 +874,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         sid = body.get("id")
         if not valid_id(sid):
             raise ValueError("`id` is required.")
-        with hub.cond:
-            run = hub.runs.get(sid)
-            if run:
-                run.stop.set()
-            existed = store.delete(sid)
-            hub.notices.pop(sid, None)
-            if existed:
-                hub.publish("session_deleted", session=sid)
-        handler.send_json(200, {"ok": True, "deleted": existed})
+        handler.send_json(200, {"ok": True, "deleted": delete_chat(sid)})
         return True
 
     if action == "import":

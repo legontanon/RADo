@@ -84,7 +84,7 @@ Properties come from `--llama-url`, not a custom chat endpoint in settings.
 
 The agent loop runs in the server (`tools/chats.py`), not in the browser. The server owns the chats, stored under `--chats-dir`, and keeps working when the page is reloaded or closed. A page attaches to the `/api/chats/events` stream and renders from it; after a reload it loads a snapshot, shows the text streamed so far and carries on.
 
-- **Server-side tools:** the file, web, journal and task tools and the chat-delegation tools (`create_chat`, `send_to_chat`, `list_chats`, `read_chat`) run on the server. Their schemas still come from the page with each `send`.
+- **Server-side tools:** the file, web, journal and task tools and the chat-delegation tools (`create_chat`, `send_to_chat`, `list_chats`, `read_chat`) run on the server. Their schemas are defined on the server in `tools/chat_tool_schemas.json` (the task sandbox only with `--with-tasks`). The page sends only the schemas of its browser-only tools with each `send`, and the server adds its own; a page cannot replace a server-side schema.
 - **Browser-only tools:** `execute_js`, the Stage window tools, `get_llama_props` and the memory tools need a live page. The server forwards each call to the attached page. With no page attached the call fails at once with a "needs the browser UI" result. If the page disconnects while the call runs, it is reported as "interrupted, may or may not have completed". Either way the loop continues, and the model is told rather than the call being repeated.
 - **Stopping:** the loop ends when the model stops calling tools, when you press Stop, or when the turn limit or the repeated-call guard trips. A reload does not stop it. A stop also cuts the model stream and records a result for any tool call that did not finish, so the history stays valid.
 - **After a server restart:** tool calls that never got a result are given an "interrupted" result, so the chat can be continued. A run that was in progress is not resumed.
@@ -109,15 +109,20 @@ Schedules live in `<workspace>/schedules.json`:
 
 ```json
 {"schedules": [{"name": "daily-news", "cron": "0 8 * * *", "prompt": "...",
-                "output": "scheduler/out/daily-news.md", "enabled": true, "use_tools": false}]}
+                "output": "scheduler/out/daily-news.md", "enabled": true, "use_tools": false,
+                "max_turns": 6, "keep_chats": 10}]}
 ```
 
 - `name`: unique, required. Letters, digits, `-`, `_`; starts with a letter or digit; up to 64 characters.
 - `cron`: five fields (minute hour day-of-month month day-of-week), with `*`, lists, ranges, and steps. Uses the server's local time.
-- `prompt`: sent as the user message to `/v1/chat/completions`.
+- `prompt`: the first user message of the run's chat.
 - `output`: workspace-relative path. Defaults to `scheduler/out/<name>.md`. Jailed like other workspace paths.
 - `enabled`: default `true`.
-- `use_tools`: default `false`. Gives the model `run_python_task`, but only when the server runs with `--with-tasks`.
+- `use_tools`: default `false`. Gives the run the server-side tools: workspace files, web search and fetch, the journal, chat delegation, and `run_python_task` when the server runs with `--with-tasks`. Browser-only tools are never offered. A tool-enabled schedule can change workspace files, including `schedules.json`.
+- `max_turns`: 1-50, default 6. The last turn is sent without tools, so the run ends in text.
+- `keep_chats`: 0-1000, default 10. After each run, the oldest chats of this schedule beyond this number are deleted. `0` keeps them all.
+
+Every run is a server-side chat (see above): it is stored with the other chats, titled `⏰ <name> · <start time>`, and appears in an open page's chat list while it runs, streaming like any chat. The run's final reply is written to `output`. Each record in `runs.jsonl` has a `chat` field with that chat's id, also for failed runs. A run with an empty reply is recorded as failed.
 
 Cron fields use the server's local time zone. Disabled schedules do not fire from cron, but `POST /api/schedules/run-now` can still run them. Each run is appended to `<workspace>/scheduler/runs.jsonl`. Runs execute one at a time in FIFO order, so overlapping slots queue. If a slot was missed while the server was down, the scheduler runs that schedule once at startup. It does not backfill older slots. Invalid entries are reported per entry in `GET /api/schedules` and do not stop the other schedules.
 
@@ -151,7 +156,7 @@ journalctl --user -u rado -g RADo
 
 ## Extending
 
-Add a server-side tool module under `tools/` that exposes `handle_get` and/or `handle_post`, then register it in `TOOL_MODULES` in `rado.py`. Client-side tools go in `public/tools/*.js`. See [.github/copilot-instructions.md](.github/copilot-instructions.md) for the full contract.
+Add a server-side tool module under `tools/` that exposes `handle_get` and/or `handle_post`, then register it in `TOOL_MODULES` in `rado.py`. Browser-only LLM tools go in `public/tools/*.js`; tools the server runs itself go in `tools/chat_tools.py`, with their schema in `tools/chat_tool_schemas.json`. See [.github/copilot-instructions.md](.github/copilot-instructions.md) for the full contract.
 
 ## Project layout
 
@@ -165,9 +170,10 @@ tools/scheduler.py cron scheduler for LLM prompts (/api/schedules/*)
 tools/chats.py     server-side chats: agent loop, event stream, /api/chats/*
 tools/chat_store.py  chat persistence (one JSON file per chat)
 tools/chat_tools.py  server-side execution of the file, web, journal and task tools
+tools/chat_tool_schemas.json  schemas of the tools the server runs itself
 tools/chat_text.py   think-tag parser, repeated-call guard, stale tool-output stubs
 public/            browser UI (index.html, main.js wiring, api/storage/state client modules, UI modules, styles.css)
-public/tools/      client-side LLM tool modules
+public/tools/      browser-only LLM tool modules
 ```
 
 
