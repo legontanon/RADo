@@ -103,6 +103,7 @@ const settingsModal = document.getElementById("settings-modal");
 const cfgEndpoint = document.getElementById("cfg-endpoint");
 const cfgModel = document.getElementById("cfg-model");
 const cfgCtx = document.getElementById("cfg-ctx");
+const cfgMaxTurns = document.getElementById("cfg-max-turns");
 const settingsMsg = document.getElementById("settings-msg");
 const modalFileList = document.getElementById("modal-file-list");
 const memoryEditor = document.getElementById("memory-editor");
@@ -768,8 +769,6 @@ function buildApiMessages(sess) {
     return apiMsgs;
 }
 
-const MAX_TURNS = 40;
-
 async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal } = {}) {
     if (runningSessions.has(sess.id)) throw new Error("Chat is already running.");
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -897,7 +896,7 @@ async function processUserMessage(text) {
     try {
         await runAgentLoop(sess, text, {
             depth: 0,
-            maxTurns: MAX_TURNS,
+            maxTurns: getSettings().maxTurns,
             signal: controller.signal
         });
     } catch (err) {
@@ -996,6 +995,7 @@ async function openSettingsModal() {
     cfgEndpoint.value = cfg.endpoint;
     cfgModel.value = cfg.model;
     cfgCtx.value = String(cfg.ctxLimit);
+    cfgMaxTurns.value = String(cfg.maxTurns);
     settingsMsg.textContent = "";
     memoryEditor.value = JSON.stringify(getLlmMemory(), null, 2);
     memoryMsg.textContent = "";
@@ -1003,6 +1003,24 @@ async function openSettingsModal() {
     await syncAllFileViews();
     renderSettingsModalFiles();
     renderExplorerTree();
+}
+
+function saveSettingsFromModal() {
+    const maxTurns = Number(cfgMaxTurns.value);
+    if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
+        settingsMsg.textContent = "Main chat loop limit must be a positive whole number.";
+        settingsMsg.style.color = "var(--red)";
+        return;
+    }
+    saveSettings({
+        endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
+        model: cfgModel.value.trim() || "local-rado",
+        ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768),
+        maxTurns
+    });
+    updateContextMeter();
+    settingsMsg.style.color = "var(--green)";
+    settingsMsg.textContent = "Saved.";
 }
 
 async function handleFileUploads(fileList) {
@@ -1118,15 +1136,7 @@ function bindEvents() {
         }
     });
 
-    document.getElementById("btn-save-settings").addEventListener("click", () => {
-        saveSettings({
-            endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
-            model: cfgModel.value.trim() || "local-rado",
-            ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768)
-        });
-        updateContextMeter();
-        settingsMsg.textContent = "Saved.";
-    });
+    document.getElementById("btn-save-settings").addEventListener("click", saveSettingsFromModal);
 
     document.getElementById("btn-save-memory").addEventListener("click", () => {
         try {

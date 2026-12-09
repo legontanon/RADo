@@ -35,7 +35,7 @@ class Element {
     addEventListener() {}
 }
 
-async function setup() {
+async function setup(initialSettings = {}) {
     const elements = new Map();
     const document = {
         getElementById(id) {
@@ -49,10 +49,11 @@ async function setup() {
     const second = { id: "second", title: "Second", customTitle: true, messages: [] };
     const state = {
         sessions: [first, second], activeSessionId: first.id, activeController: null,
-        generationSessionId: null, lastExactTokens: null
+        generationSessionId: null, lastExactTokens: null, cachedFiles: []
     };
     let nextId = 0;
     let saved;
+    let settings = { endpoint: "/v1/chat/completions", model: "test", ctxLimit: 32768, maxTurns: 40, ...initialSettings };
     const requests = [];
     const handlers = new Map();
     const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -67,7 +68,8 @@ async function setup() {
         deriveSessionTitle: (text) => text,
         saveSessions: () => { saved = JSON.parse(JSON.stringify(state.sessions)); },
         getActiveSession: () => state.sessions.find((session) => session.id === state.activeSessionId),
-        getSettings: () => ({ ctxLimit: 32768 })
+        getSettings: () => settings,
+        saveSettings: (value) => { settings = value; }
     };
     const modules = {
         "./client_core.js": core,
@@ -85,7 +87,7 @@ async function setup() {
         "./explorer.js": { renderExplorerTree() {} }
     };
     const source = (await readFile(new URL("../public/main.js", import.meta.url), "utf8"))
-        .replace(/\ninit\(\);\s*$/, "\nexport { processUserMessage, switchToSession, createNewSession, duplicateSession, deleteSession, streamingSessions, generationNotices };\n");
+        .replace(/\ninit\(\);\s*$/, "\nexport { processUserMessage, switchToSession, createNewSession, duplicateSession, deleteSession, streamingSessions, generationNotices, saveSettingsFromModal, openSettingsModal };\n");
     const context = vm.createContext({ document, AbortController, DOMException, console, setTimeout });
     const app = new vm.SourceTextModule(source, { context });
     await app.link(async (specifier) => {
@@ -101,7 +103,7 @@ async function setup() {
         }, { context });
     });
     await app.evaluate();
-    return { app: app.namespace, state, first, second, elements, requests, handlers, getSaved: () => saved };
+    return { app: app.namespace, state, first, second, elements, requests, handlers, getSaved: () => saved, getSettings: () => settings };
 }
 
 const response = (content) => ({ content, reasoning: "", toolCalls: [], usage: null });
@@ -206,4 +208,54 @@ test("deleting the running chat while viewing another aborts it without reportin
     assert.equal(state.activeSessionId, second.id);
     assert.equal(app.generationNotices.has(second.id), false);
     assert.equal(app.generationNotices.has(first.id), false);
+});
+
+test("settings show and save the loop limit, rejecting invalid values", async () => {
+    const { app, elements, getSettings } = await setup({ maxTurns: 7 });
+    await app.openSettingsModal();
+    assert.equal(elements.get("cfg-max-turns").value, "7");
+    for (const invalid of ["", "0", "-1", "1.5", "9007199254740992"]) {
+        elements.get("cfg-max-turns").value = invalid;
+        app.saveSettingsFromModal();
+        assert.match(elements.get("settings-msg").textContent, /positive whole number/);
+        assert.equal(getSettings().maxTurns, 7);
+    }
+    elements.get("cfg-max-turns").value = "2";
+    app.saveSettingsFromModal();
+    assert.equal(getSettings().maxTurns, 2);
+    assert.equal(elements.get("settings-msg").textContent, "Saved.");
+});
+
+test("the configured limit stops the main chat after that many model turns", async () => {
+    const { app, first, requests, handlers } = await setup({ maxTurns: 2 });
+    handlers.set("noop", async () => "ok");
+    const toolResponse = {
+        ...response(""),
+        toolCalls: [{ id: "call", function: { name: "noop", arguments: "{}" } }]
+    };
+    const running = app.processUserMessage("hello");
+    requests[0].resolve(toolResponse);
+    await new Promise(setImmediate);
+    requests[1].resolve(toolResponse);
+    await running;
+    assert.equal(requests.length, 2);
+    assert.match(app.generationNotices.get(first.id).text, /Stopped after 2 turns/);
+});
+
+test("settings retain the default for existing users and persist a new loop limit", async () => {
+    const stored = new Map([["rado_settings_v1", JSON.stringify({ model: "existing" })]]);
+    const localStorage = {
+        getItem: (key) => stored.get(key) ?? null,
+        setItem: (key, value) => stored.set(key, value)
+    };
+    const context = vm.createContext({
+        localStorage, window: {}, location: { protocol: "http:", origin: "http://localhost" }, console
+    });
+    const source = await readFile(new URL("../public/client_core.js", import.meta.url), "utf8");
+    const core = new vm.SourceTextModule(source, { context });
+    await core.link(() => {});
+    await core.evaluate();
+    assert.equal(core.namespace.getSettings().maxTurns, 40);
+    core.namespace.saveSettings({ ...core.namespace.getSettings(), maxTurns: 75 });
+    assert.equal(core.namespace.getSettings().maxTurns, 75);
 });
