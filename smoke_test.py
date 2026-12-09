@@ -99,6 +99,18 @@ def files_checks(port: int, workspace: Path, outside: Path) -> None:
     status, raw, _ = request(port, "GET", "/api/files/read?name=dup.txt")
     check("read: returns written content", status == 200 and "a a" in raw.decode())
 
+    post(port, "/api/files/write", {"name": "lines.txt", "content": "".join(f"{n}\n" for n in range(1, 478))})
+    status, raw, _ = post(port, "/api/files/sed", {
+        "name": "lines.txt", "ops": [{"op": "print", "start_line": 430, "end_line": 530}]
+    })
+    result = json.loads(raw)
+    expected = "".join(f"{n}: {n}\n" for n in range(430, 478))
+    check("sed: overlapping range prints through EOF", status == 200 and result.get("printed") == expected)
+    status, _, _ = post(port, "/api/files/sed", {
+        "name": "lines.txt", "ops": [{"op": "print", "start_line": 478, "end_line": 530}]
+    })
+    check("sed: range wholly beyond EOF is rejected", status == 400)
+
 
 def web_checks(port: int) -> None:
     for url in ("http://127.0.0.1/", "http://localhost/", "http://169.254.169.254/", "http://[::1]/"):

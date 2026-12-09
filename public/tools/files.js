@@ -67,7 +67,7 @@ export const schemas = [
         type: "function",
         function: {
             name: "sed_user_file",
-            description: "Sed-style editor for a workspace file. Applies ops in order; line numbers are 1-based and refer to the file as already edited by earlier ops. Defaults to dry_run=true, which returns a unified diff without writing. Call again with dry_run=false to apply. Ops: print (start_line/end_line optional, default whole file; returns the lines numbered, does not change the file), substitute (regex pattern, Python re replacement syntax such as \\1, optional global, ignore_case, start_line/end_line), delete (start_line, optional end_line), replace (start_line, text), insert (after_line 0..N, text).",
+            description: "Sed-style editor for a workspace file. Applies ops in order; line numbers are 1-based and refer to the file as already edited by earlier ops. An end_line beyond the file is clamped to its last line if the range starts within the file. Defaults to dry_run=true, which returns a unified diff without writing. Call again with dry_run=false to apply. Ops: print (start_line/end_line optional, default whole file; returns the lines numbered, does not change the file), substitute (regex pattern, Python re replacement syntax such as \\1, optional global, ignore_case, start_line/end_line), delete (start_line, optional end_line), replace (start_line, text), insert (after_line 0..N, text).",
             parameters: {
                 type: "object",
                 properties: {

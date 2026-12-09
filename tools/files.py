@@ -94,9 +94,9 @@ def _line_range(op: dict, total: int, i: int, default_all: bool) -> tuple[int, i
         end = _int_field(op, "end_line", i) if "end_line" in op else start
     if total == 0 and default_all:
         return 1, 0
-    if not 1 <= start <= end <= total:
+    if not 1 <= start <= total or end < start:
         raise ValueError(f"Op #{i}: line range {start}-{end} is outside the file (it has {total} lines).")
-    return start, end
+    return start, min(end, total)
 
 
 def _text_lines(text: str, i: int) -> list[str]:

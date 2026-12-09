@@ -63,6 +63,9 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 
 All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
 
+For `/api/files/sed`, a range starting within the file and ending beyond it
+includes the remaining lines through EOF. A range starting beyond EOF is rejected.
+
 At UI startup, llama-server properties are loaded into persistent LLM memory under
 `llama_props`. The `get_llama_props` tool reads that snapshot; reload the UI to
 refresh it. If loading fails, the UI reports the error and removes the old snapshot.
