@@ -2,7 +2,7 @@
 import { getLlmMemory, saveLlmMemory } from "./storage.js";
 import { formatBytes, isHtmlFileName } from "./util.js";
 import { getApiBase, apiUrl } from "./api.js";
-import { defaultEndpoint, getSettings, saveSettings } from "./settings.js";
+import { defaultEndpoint, getSettings, saveSettings, SAMPLER_FIELDS } from "./settings.js";
 import { saveFileToDB, deleteFileFromDB } from "./files_db.js";
 import { state } from "./state.js";
 import { openFilePeek } from "./file_peek.js";
@@ -17,6 +17,7 @@ const cfgModel = document.getElementById("cfg-model");
 const cfgCtx = document.getElementById("cfg-ctx");
 const cfgMaxTurns = document.getElementById("cfg-max-turns");
 const cfgMaxToolOutput = document.getElementById("cfg-max-tool-output");
+const samplerInputs = Object.fromEntries(SAMPLER_FIELDS.map((k) => [k, document.getElementById(`cfg-${k.replaceAll("_", "-")}`)]));
 const settingsMsg = document.getElementById("settings-msg");
 const modalFileList = document.getElementById("modal-file-list");
 const memoryEditor = document.getElementById("memory-editor");
@@ -112,6 +113,7 @@ export async function openSettingsModal() {
     cfgCtx.value = String(cfg.ctxLimit);
     cfgMaxTurns.value = String(cfg.maxTurns);
     cfgMaxToolOutput.value = String(cfg.maxToolOutput);
+    for (const k of SAMPLER_FIELDS) samplerInputs[k].value = cfg.sampling[k] ?? "";
     settingsMsg.textContent = "";
     memoryEditor.value = JSON.stringify(getLlmMemory(), null, 2);
     memoryMsg.textContent = "";
@@ -134,7 +136,19 @@ export function saveSettingsFromModal() {
         settingsMsg.style.color = "var(--red)";
         return;
     }
+    const sampling = {};
+    for (const k of SAMPLER_FIELDS) {
+        const raw = samplerInputs[k].value.trim();
+        if (raw === "") continue;
+        if (!Number.isFinite(Number(raw))) {
+            settingsMsg.textContent = `Invalid number for ${k.replaceAll("_", " ")}.`;
+            settingsMsg.style.color = "var(--red)";
+            return;
+        }
+        sampling[k] = Number(raw);
+    }
     saveSettings({
+        ...sampling,
         endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
         model: cfgModel.value.trim() || "local-rado",
         ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768),

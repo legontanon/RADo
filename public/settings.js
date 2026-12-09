@@ -9,6 +9,9 @@ export function defaultEndpoint() {
     return apiUrl("/v1/chat/completions");
 }
 
+// Optional per-request sampler overrides; a blank setting means "use the llama-server default".
+export const SAMPLER_FIELDS = ["temperature", "presence_penalty", "repeat_penalty", "dry_allowed_length"];
+
 export function getSettings() {
     const saved = readJsonStorage(KEYS.settings, {});
     let endpoint = saved.endpoint || defaultEndpoint();
@@ -26,7 +29,12 @@ export function getSettings() {
         ctxLimit: Number.isFinite(Number(saved.ctxLimit)) && Number(saved.ctxLimit) >= 1024
             ? Number(saved.ctxLimit)
             : 32768,
-        maxToolOutput: getMaxToolOutput()
+        maxToolOutput: getMaxToolOutput(),
+        sampling: Object.fromEntries(
+            SAMPLER_FIELDS
+                .filter((k) => saved[k] !== undefined && saved[k] !== null && saved[k] !== "" && Number.isFinite(Number(saved[k])))
+                .map((k) => [k, Number(saved[k])])
+        )
     };
 }
 

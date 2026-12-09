@@ -12,7 +12,8 @@ export async function callLlmStream(messages, { signal, onDelta, tools }) {
         tools,
         tool_choice: "auto",
         stream: true,
-        stream_options: { include_usage: true }
+        stream_options: { include_usage: true },
+        ...cfg.sampling
     };
 
     log.api.debug("POST", cfg.endpoint, { messages: messages.length });

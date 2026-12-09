@@ -9,6 +9,7 @@ import { on } from "./events.js";
 import { renderActiveSessionChat, renderMessageCard, createStreamingCard, appendSystemMessage, scrollChatToBottom } from "./chat_view.js";
 import { updateContextMeter } from "./sessions.js";
 import { setBusyState, focusPrompt } from "./composer.js";
+import { createLoopGuard, callSignature, stubOldToolResults } from "./loop_guard.js";
 import { streamingSessions, runningSessions, generationNotices } from "./run_state.js";
 
 async function executeToolCall(toolCall, ctx = {}) {
@@ -51,10 +52,10 @@ function buildApiMessages(sess) {
             if (Array.isArray(m.tool_calls) && m.tool_calls.length) entry.tool_calls = m.tool_calls;
             apiMsgs.push(entry);
         } else if (m.role === "tool") {
-            apiMsgs.push({ role: "tool", tool_call_id: m.tool_call_id, content: m.content || "" });
+            apiMsgs.push({ role: "tool", tool_call_id: m.tool_call_id, content: m.content || "", _toolName: m._toolName });
         }
     }
-    return apiMsgs;
+    return stubOldToolResults(apiMsgs).map(({ _toolName, ...rest }) => rest);
 }
 
 export async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal } = {}) {
@@ -86,6 +87,7 @@ async function runAgentLoopTurns(sess, userText, { depth, maxTurns, signal }) {
     }
 
     let finalReply = "";
+    const guard = createLoopGuard();
     for (let turn = 0; turn < maxTurns; turn++) {
         const apiMessages = buildApiMessages(sess);
         log.chat.debug(`Agent turn ${turn + 1}/${maxTurns}`, { messages: apiMessages.length, lastRole: apiMessages[apiMessages.length - 1]?.role });
@@ -132,7 +134,14 @@ async function runAgentLoopTurns(sess, userText, { depth, maxTurns, signal }) {
         if (res.toolCalls.length > 0) {
             for (const tc of res.toolCalls) {
                 if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-                const resultText = await executeToolCall(tc, { depth, sessionId: sess.id, signal });
+                const sig = callSignature(tc.function?.name || "", tc.function?.arguments);
+                let resultText = guard.check(sig);
+                if (resultText === null) {
+                    resultText = String(await executeToolCall(tc, { depth, sessionId: sess.id, signal }) ?? "");
+                    resultText += guard.record(sig, resultText);
+                } else {
+                    log.chat.warn("Blocked repeated tool call", tc.function?.name);
+                }
                 if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
                 const toolMsg = {
                     role: "tool",
@@ -148,6 +157,12 @@ async function runAgentLoopTurns(sess, userText, { depth, maxTurns, signal }) {
                     renderMessageCard(toolMsg, sess.messages.length - 1);
                     updateContextMeter();
                 }
+            }
+            if (guard.tripped) {
+                const notice = { text: "Stopped: the model kept repeating the same tool calls. Send a message to continue, ideally with a hint.", isError: true };
+                generationNotices.set(sess.id, notice);
+                if (sess.id === state.activeSessionId) appendSystemMessage(notice.text, notice.isError);
+                break;
             }
         } else {
             finalReply = res.content || "";
