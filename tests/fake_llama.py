@@ -117,4 +117,3 @@ class FakeLlamaHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"Fake llama-server listening on http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), FakeLlamaHandler).serve_forever()
-    
