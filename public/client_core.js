@@ -401,7 +401,6 @@ export const state = {
     activeController: null,
     generationSessionId: null,
     lastExactTokens: null,
-    stageUpdatedInTurn: false,
     zCounter: 45
 };
 

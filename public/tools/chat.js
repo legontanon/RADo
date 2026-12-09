@@ -1,5 +1,6 @@
 // Autonomous client tool collection: inter-chat spawning and task delegation.
 import { state, createEmptySessionObject, saveSessions } from "../client_core.js";
+import { emit } from "../events.js";
 
 export const MAX_DELEGATION_DEPTH = 3;
 
@@ -72,7 +73,7 @@ export const handlers = {
         worker.systemPrompt = typeof args.system_prompt === "string" ? args.system_prompt.trim() : "";
         state.sessions.unshift(worker);
         saveSessions();
-        ctx.renderExplorer?.();
+        await emit("chats:changed");
 
         if (typeof args.initial_message === "string" && args.initial_message.trim()) {
             const reply = await ctx.runAgentLoop(worker, args.initial_message.trim(), {

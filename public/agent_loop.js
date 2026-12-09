@@ -2,7 +2,8 @@
 import { log, state, getSettings, deriveSessionTitle, saveSessions, getActiveSession } from "./client_core.js";
 import { callLlmStream } from "./llm_stream.js";
 import { getTools, getSystemPrompt, getToolHandler } from "./tool_registry.js";
-import { renderExplorerTree, syncAllFileViews } from "./explorer.js";
+import { renderExplorerTree } from "./explorer.js";
+import { on } from "./events.js";
 import { renderActiveSessionChat, renderMessageCard, createStreamingCard, appendSystemMessage, scrollChatToBottom } from "./chat_view.js";
 import { updateContextMeter } from "./sessions.js";
 import { setBusyState, focusPrompt } from "./composer.js";
@@ -26,10 +27,8 @@ async function executeToolCall(toolCall, ctx = {}) {
             depth: ctx.depth || 0,
             sessionId: ctx.sessionId || state.activeSessionId,
             signal: ctx.signal,
-            syncFiles: syncAllFileViews,
-            renderExplorer: renderExplorerTree,
-            runAgentLoop,
-            markStageUpdated: () => { state.stageUpdatedInTurn = true; }
+            // Delegation is a request/response operation, so pass it explicitly rather than broadcast it.
+            runAgentLoop
         });
     } catch (err) {
         log.tools.error(`Tool ${name} failed:`, err);
@@ -174,7 +173,7 @@ export function stopActiveGeneration() {
 
 export async function processUserMessage(text) {
     if (state.activeController) return;
-    state.stageUpdatedInTurn = false;
+    let stageUpdated = false;
     const sess = getActiveSession();
     const controller = new AbortController();
     state.activeController = controller;
@@ -184,6 +183,7 @@ export async function processUserMessage(text) {
     renderActiveSessionChat();
     renderExplorerTree();
 
+    const unsubscribe = on("stage:updated", () => { stageUpdated = true; });
     try {
         await runAgentLoop(sess, text, {
             depth: 0,
@@ -211,6 +211,7 @@ export async function processUserMessage(text) {
         state.generationSessionId = null;
         setBusyState();
         renderExplorerTree();
-        if (!state.stageUpdatedInTurn) focusPrompt();
+        unsubscribe();
+        if (!stageUpdated) focusPrompt();
     }
 }

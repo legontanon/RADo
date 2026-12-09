@@ -45,11 +45,11 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 
 ### 3. Replace the tool context bag with a small event bus
 
-- [ ] Add `events.js` with `emit`/`on`.
-- [ ] Explorer and peek subscribe to `files:changed`. Tools only emit.
-- [ ] Remove `syncFiles` and `renderExplorer` from the tool context.
-- [ ] Replace `state.stageUpdatedInTurn` with an event or an explicit return value.
-- [ ] Decide how tools reach `runAgentLoop` without importing `main.js`.
+- [x] Add `events.js` with awaitable `emit` and `on` (returns an unsubscribe function).
+- [x] Explorer and peek subscribe to `files:changed`; file tools and sandbox emit it. Peek reports external changes without overwriting an edit.
+- [x] Remove `syncFiles` and `renderExplorer` from the tool context; chat creation emits `chats:changed`.
+- [x] Replace `state.stageUpdatedInTurn` with a `stage:updated` subscription scoped to the current generation.
+- [x] Pass `runAgentLoop` explicitly to delegated chat tools: delegation requires a result and cancellation, not a broadcast, and avoids a circular import.
 
 ### 4. Split `public/client_core.js`
 
@@ -81,3 +81,4 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 | 2026-12-08 | Step 2 started | Extracted `llm_stream.js` and `tool_registry.js`; `main.js` 1952 -> 1783 lines. |
 | 2026-12-08 | Step 2: file peek | Extracted `file_peek.js`; `main.js` 1783 -> 1609 lines. Explorer now queries peek via functions instead of reading its state. |
 | 2026-12-09 | Step 2 done | Extracted `chat_view.js`, `run_state.js`, `composer.js`, `sessions.js`, `agent_loop.js`, `settings_modal.js`; `main.js` 1259 -> ~150 lines (wiring and `init()` only). Landed as one commit because `main.js` could not be split piecemeal without breaking the chat tests. Smoke test and chat tests pass; not yet checked in a browser. Tool context bag is unchanged (step 3). |
+| 2026-12-09 | Step 3 | Added an awaitable event bus for file, chat, and stage notifications; retained explicit request/response delegation. Peek now indicates external file changes without discarding edits. Automated smoke and UI-module tests pass; browser check unavailable. |

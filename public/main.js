@@ -70,7 +70,6 @@ function bindEvents() {
 
     initFilePeek({
         onChange: renderExplorerTree,
-        onFilesChanged: syncAllFileViews,
         onError: (msg) => appendSystemMessage(msg, true),
         onRun: (file) => stageTools.renderStage({ file, title: file })
     });

@@ -1,5 +1,5 @@
 // File Peek floating window: read-only/edit view of a workspace file (text, Markdown, image, binary).
-// It talks to the rest of the app only through the callbacks given to initFilePeek.
+// App actions use initFilePeek callbacks; workspace changes use the event bus.
 import {
     getFileByName,
     writeTextFileToDB,
@@ -12,6 +12,7 @@ import {
     makeWindowDraggable
 } from "./client_core.js";
 import { renderMarkdown, isMarkdownFileName } from "./markdown.js";
+import { emit, on } from "./events.js";
 
 const peekWindow = document.getElementById("peek-window");
 const peekHeader = document.getElementById("peek-header");
@@ -38,7 +39,7 @@ const peekState = {
 };
 
 const noop = () => {};
-let hooks = { onChange: noop, onFilesChanged: async () => {}, onError: noop, onRun: async () => {} };
+let hooks = { onChange: noop, onError: noop, onRun: async () => {} };
 
 export const getPeekFileName = () => peekState.fileName;
 export const isPeekOpen = () => !peekWindow.classList.contains("hidden");
@@ -154,12 +155,17 @@ export function closeFilePeek() {
  * Wires the peek window's buttons and dragging.
  * @param {object} h
  * @param {() => void} h.onChange        peek opened/closed (e.g. refresh the explorer)
- * @param {() => Promise<void>} h.onFilesChanged  a file was saved
  * @param {(msg: string) => void} h.onError       show an error to the user
  * @param {(file: string) => Promise<void>} h.onRun  run an .html file in the Stage
  */
 export function initFilePeek(h) {
     hooks = { ...hooks, ...h };
+    on("files:changed", ({ names, source } = {}) => {
+        if (source !== "peek" && isPeekOpen() && peekState.fileName &&
+            (!names || names.includes(peekState.fileName))) {
+            peekStatus.textContent = "File changed; reload to view.";
+        }
+    });
 
     btnPeekRun.addEventListener("click", async () => {
         if (!peekState.fileName) return;
@@ -168,7 +174,7 @@ export function initFilePeek(h) {
                 await writeTextFileToDB(peekState.fileName, peekEditor.value);
                 peekPre.textContent = peekEditor.value;
                 peekStatus.textContent = "Saved";
-                await hooks.onFilesChanged();
+                await emit("files:changed", { names: [peekState.fileName], source: "peek" });
             } catch (err) {
                 peekStatus.textContent = `Save failed: ${err.message}`;
                 return;
@@ -205,7 +211,7 @@ export function initFilePeek(h) {
             await writeTextFileToDB(peekState.fileName, peekEditor.value);
             peekPre.textContent = peekEditor.value;
             peekStatus.textContent = `Saved ${formatShortTime(Date.now())}`;
-            await hooks.onFilesChanged();
+            await emit("files:changed", { names: [peekState.fileName], source: "peek" });
         } catch (err) {
             peekStatus.textContent = `Error: ${err.message}`;
         }

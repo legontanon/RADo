@@ -1,6 +1,7 @@
 // Autonomous client tool collection: CSP-locked Blob Web Worker JS sandbox + workspace fs RPC.
 import {
     generateId,
+    log,
     getAllFiles,
     getFileByName,
     saveFileToDB,
@@ -11,6 +12,7 @@ import {
     deleteFileFromDB,
     backupFileInDB
 } from "../client_core.js";
+import { emit } from "../events.js";
 
 async function handleSandboxFsRpc(op, payload = {}) {
     switch (op) {
@@ -54,7 +56,7 @@ async function handleSandboxFsRpc(op, payload = {}) {
     }
 }
 
-export function runJsSandbox(code, timeoutMs = 15000, onFsMutated = null) {
+export function runJsSandbox(code, timeoutMs = 15000) {
     const clampedTimeout = Math.max(500, Math.min(60000, Number(timeoutMs) || 15000));
     return new Promise((resolve) => {
         const runId = generateId("sbx");
@@ -230,10 +232,14 @@ export function runJsSandbox(code, timeoutMs = 15000, onFsMutated = null) {
             try { iframe.remove(); } catch {}
         }
 
-        const timer = setTimeout(() => {
+        const timer = setTimeout(async () => {
             if (settled) return;
             settled = true;
             cleanup();
+            if (fsMutated) {
+                try { await emit("files:changed"); }
+                catch (err) { log.tools.error("Failed to refresh files after sandbox timeout:", err); }
+            }
             resolve({ success: false, error: `Execution timed out (${clampedTimeout}ms)`, logs: [] });
         }, clampedTimeout);
 
@@ -252,6 +258,10 @@ export function runJsSandbox(code, timeoutMs = 15000, onFsMutated = null) {
                     const data = await handleSandboxFsRpc(msg.op, msg.payload);
                     if (["write", "writeBytes", "append", "patch", "rename", "delete", "backup"].includes(msg.op)) {
                         fsMutated = true;
+                        if (settled) {
+                            try { await emit("files:changed"); }
+                            catch (err) { log.tools.error("Failed to refresh files after sandbox completion:", err); }
+                        }
                     }
                     if (!settled && iframe.contentWindow) {
                         iframe.contentWindow.postMessage({ type: "sbx_fs_res", runId, reqId: msg.reqId, ok: true, data }, "*");
@@ -268,8 +278,12 @@ export function runJsSandbox(code, timeoutMs = 15000, onFsMutated = null) {
                 if (settled) return;
                 settled = true;
                 cleanup();
-                if (fsMutated && onFsMutated) {
-                    Promise.resolve(onFsMutated()).catch(() => {});
+                if (fsMutated) {
+                    try { await emit("files:changed"); }
+                    catch (err) {
+                        resolve({ success: false, error: `Failed to refresh files: ${err.message}`, logs: msg.logs || [] });
+                        return;
+                    }
                 }
                 if (msg.type === "sbx_done") {
                     resolve({ success: true, result: msg.result, logs: msg.logs || [] });
@@ -304,9 +318,9 @@ export const schemas = [
 ];
 
 export const handlers = {
-    async execute_js(args, ctx) {
+    async execute_js(args) {
         if (typeof args.code !== "string") return "Error: `code` must be a string.";
-        const res = await runJsSandbox(args.code, args.timeout_ms, ctx.syncFiles);
+        const res = await runJsSandbox(args.code, args.timeout_ms);
         const parts = [];
         if (res.logs?.length) parts.push("Logs:\n" + res.logs.join("\n"));
         parts.push(res.success ? `Result: ${res.result}` : `Error: ${res.error}`);

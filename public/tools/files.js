@@ -11,6 +11,7 @@ import {
     deleteFileFromDB,
     backupFileInDB
 } from "../client_core.js";
+import { emit } from "../events.js";
 
 export const schemas = [
     {
@@ -184,27 +185,27 @@ export const handlers = {
         return `${meta}\n${data.content || ""}`;
     },
 
-    async write_user_file(args, ctx) {
+    async write_user_file(args) {
         if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
         if (typeof args.content !== "string") return "Error: `content` must be a string.";
         const rec = await writeTextFileToDB(args.name.trim(), args.content, args.type);
-        await ctx.syncFiles?.();
+        await emit("files:changed", { names: [rec.name] });
         return `Wrote "${rec.name}" (${formatBytes(rec.size)}).`;
     },
 
-    async patch_user_file(args, ctx) {
+    async patch_user_file(args) {
         if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
         const res = await patchFileInDB(args.name.trim(), args.find, args.replace, args.replace_all);
-        await ctx.syncFiles?.();
+        await emit("files:changed", { names: [res.name] });
         return `Patched "${res.name}" (${res.replacements} replacement(s), ${formatBytes(res.size)}).`;
     },
 
-    async sed_user_file(args, ctx) {
+    async sed_user_file(args) {
         if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
         if (!Array.isArray(args.ops)) return "Error: `ops` must be an array.";
         const dryRun = args.dry_run !== false;
         const res = await sedFileInDB(args.name.trim(), args.ops, dryRun);
-        if (!res.dry_run && res.changed) await ctx.syncFiles?.();
+        if (!res.dry_run && res.changed) await emit("files:changed", { names: [res.name] });
         const parts = [];
         if (res.printed) parts.push(`${res.printed}${res.printed_truncated ? "[printed output truncated]\n" : ""}`);
         if (!res.changed) {
@@ -217,28 +218,28 @@ export const handlers = {
         return parts.join("\n");
     },
 
-    async append_user_file(args, ctx) {
+    async append_user_file(args) {
         if (typeof args.name !== "string" || !args.name.trim()) return "Error: `name` is required.";
         const res = await appendFileInDB(args.name.trim(), args.content);
-        await ctx.syncFiles?.();
+        await emit("files:changed", { names: [res.name] });
         return `Appended ${res.appended_chars} chars to "${res.name}" (total ${formatBytes(res.size)}).`;
     },
 
-    async rename_user_file(args, ctx) {
+    async rename_user_file(args) {
         const res = await renameFileInDB(args.old_name, args.new_name);
-        await ctx.syncFiles?.();
+        await emit("files:changed", { names: [args.old_name, res.name] });
         return `Renamed to "${res.name}".`;
     },
 
-    async delete_user_file(args, ctx) {
+    async delete_user_file(args) {
         const res = await deleteFileFromDB(args.name);
-        await ctx.syncFiles?.();
+        await emit("files:changed", { names: [res.deleted] });
         return `Deleted "${res.deleted}".`;
     },
 
-    async backup_user_file(args, ctx) {
+    async backup_user_file(args) {
         const res = await backupFileInDB(args.name, args.label);
-        await ctx.syncFiles?.();
+        await emit("files:changed", { names: [res.name] });
         return `Backed up to "${res.name}" (${formatBytes(res.size)}).`;
     }
 };

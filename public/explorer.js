@@ -18,6 +18,7 @@ import {
     deleteFileFromDB
 } from "./client_core.js";
 import { openFilePeek, closeFilePeek, getPeekFileName, isPeekOpen, bringPeekToFront, renamePeekFile } from "./file_peek.js";
+import { on } from "./events.js";
 import * as stageTools from "./tools/window.js";
 
 const explorerSidebar = document.getElementById("explorer-sidebar");
@@ -577,6 +578,8 @@ export async function syncAllFileViews() {
 export function initExplorer(h) {
     hooks = { ...hooks, ...h };
 
+    on("files:changed", syncAllFileViews);
+    on("chats:changed", renderExplorerTree);
     setExplorerOpen(localStorage.getItem(KEYS.explorerOpen) !== "0");
     btnExplorer.addEventListener("click", () => setExplorerOpen(explorerSidebar.classList.contains("hidden")));
     document.getElementById("btn-close-explorer").addEventListener("click", () => setExplorerOpen(false));

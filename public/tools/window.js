@@ -8,6 +8,7 @@ import {
     writeTextFileToDB,
     bringToFront
 } from "../client_core.js";
+import { emit } from "../events.js";
 
 export const STAGE_LOG_FILE = "stage.log";
 const STAGE_LOG_MAX_LINES = 2000;
@@ -422,9 +423,9 @@ export const schemas = [
 ];
 
 export const handlers = {
-    async show_in_window(args, ctx) {
+    async show_in_window(args) {
         await renderStage(args);
-        ctx.markStageUpdated?.();
+        await emit("stage:updated");
         return `Displayed in Stage window (run #${stageRunCounter}, inner viewport ${ui.stageBody.clientWidth}x${ui.stageBody.clientHeight}).`;
     },
 

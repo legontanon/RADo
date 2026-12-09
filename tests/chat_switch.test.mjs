@@ -31,7 +31,7 @@ class Element {
         if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
     }
     querySelector() { return null; }
-    focus() {}
+    focus() { this.focusCount = (this.focusCount || 0) + 1; }
     addEventListener() {}
 }
 
@@ -87,7 +87,7 @@ async function setup(initialSettings = {}) {
         "./explorer.js": { renderExplorerTree() {} }
     };
     // The extracted UI modules run for real; everything else imported by them is a stub.
-    const realNames = ["run_state", "chat_view", "composer", "sessions", "agent_loop", "settings_modal"];
+    const realNames = ["events", "run_state", "chat_view", "composer", "sessions", "agent_loop", "settings_modal"];
     const sources = new Map();
     for (const name of realNames) {
         sources.set(`./${name}.js`, await readFile(new URL(`../public/${name}.js`, import.meta.url), "utf8"));
@@ -178,6 +178,29 @@ test("a delegated chat can be browsed without interrupting its parent", async ()
     await running;
     assert.equal(second.messages.at(-1).content, "worker reply");
     assert.equal(first.messages.at(-1).content, "parent reply");
+});
+
+test("stage updates suppress prompt focus for the current generation only", async () => {
+    const { app, elements, requests, handlers } = await setup();
+    handlers.set("stage", async () => {
+        await app.emit("stage:updated");
+        return "shown";
+    });
+    const first = app.processUserMessage("show");
+    requests[0].resolve({
+        ...response(""),
+        toolCalls: [{ id: "stage", function: { name: "stage", arguments: "{}" } }]
+    });
+    await new Promise(setImmediate);
+    requests[1].resolve(response("done"));
+    await first;
+    assert.equal(elements.get("user-input").focusCount || 0, 0);
+
+    await app.emit("stage:updated");
+    const second = app.processUserMessage("next");
+    requests[2].resolve(response("done"));
+    await second;
+    assert.equal(elements.get("user-input").focusCount, 1);
 });
 
 test("new and duplicated idle chats do not interrupt a response", async () => {
