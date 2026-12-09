@@ -7,6 +7,7 @@ import { streamingSessions, generationNotices } from "./run_state.js";
 
 const chatArea = document.getElementById("chat-area");
 const chatFilter = document.getElementById("chat-filter");
+const newOutputTag = document.getElementById("new-output-tag");
 
 // Card kinds hidden for every session. Per-message hiding lives on msg._hidden.
 const hiddenKinds = new Set(readJsonStorage(KEYS.hiddenKinds, []));
@@ -21,10 +22,23 @@ export function initChatView(hooks) {
         if (btn) toggleKindHidden(btn.dataset.kind);
     });
     syncChatFilterButtons();
+    newOutputTag.addEventListener("click", () => scrollChatToBottom());
+    chatArea.addEventListener("scroll", () => {
+        if (isNearBottom(chatArea)) newOutputTag.classList.add("hidden");
+    });
 }
 
 export function scrollChatToBottom() {
     chatArea.scrollTop = chatArea.scrollHeight;
+    newOutputTag.classList.add("hidden");
+}
+
+// True while the whole transcript is being rebuilt; that is not new output.
+let rebuilding = false;
+
+// New output arrived while the reader is scrolled up: float a tag that jumps to it.
+function flagUnseenOutput() {
+    newOutputTag.classList.remove("hidden");
 }
 
 function renderEmptyState() {
@@ -78,6 +92,7 @@ export function appendSystemMessage(text, isError = false, showRecovery = false)
     const follow = isNearBottom(chatArea);
     chatArea.appendChild(card);
     if (follow) scrollChatToBottom();
+    else if (!rebuilding) flagUnseenOutput();
 }
 
 function createMessageActionButtons(msgIndex) {
@@ -147,7 +162,19 @@ function syncChatFilterButtons() {
     });
 }
 
+// Appends a message. Live output follows the reader at the bottom, jumps there for the user's own message,
+// and otherwise raises the "New output" tag instead of moving the view.
 export function renderMessageCard(msg, msgIndex) {
+    const follow = isNearBottom(chatArea);
+    const before = chatArea.childElementCount;
+    const card = buildMessageCard(msg, msgIndex);
+    if (rebuilding || chatArea.childElementCount === before) return card; // a hidden kind adds nothing to see
+    if (follow || msg.role === "user") scrollChatToBottom();
+    else flagUnseenOutput();
+    return card;
+}
+
+function buildMessageCard(msg, msgIndex) {
     const empty = chatArea.querySelector(".empty-state");
     if (empty) empty.remove();
 
@@ -254,22 +281,28 @@ export function renderActiveSessionChat() {
     lastRenderedSessionId = sess.id;
     for (const stream of streamingSessions.values()) stream.ui = null;
     chatArea.innerHTML = "";
-    if (!sess.messages.length) {
-        renderEmptyState();
-    } else {
-        sess.messages.forEach((m, i) => renderMessageCard(m, i));
-    }
-    const stream = streamingSessions.get(sess.id);
-    if (stream) {
-        stream.ui = createStreamingCard();
-        if (stream.content || stream.reasoning) {
-            stream.ui.update({ content: stream.content, reasoning: stream.reasoning });
+    rebuilding = true;
+    try {
+        if (!sess.messages.length) {
+            renderEmptyState();
+        } else {
+            sess.messages.forEach((m, i) => renderMessageCard(m, i));
         }
+        const stream = streamingSessions.get(sess.id);
+        if (stream) {
+            stream.ui = createStreamingCard();
+            if (stream.content || stream.reasoning) {
+                stream.ui.update({ content: stream.content, reasoning: stream.reasoning });
+            }
+        }
+        const notice = generationNotices.get(sess.id);
+        if (notice) appendSystemMessage(notice.text, notice.isError, notice.showRecovery);
+    } finally {
+        rebuilding = false;
     }
-    const notice = generationNotices.get(sess.id);
-    if (notice) appendSystemMessage(notice.text, notice.isError, notice.showRecovery);
     if (follow) scrollChatToBottom();
     else chatArea.scrollTop = keepTop;
+    if (!sameSession) newOutputTag.classList.add("hidden");
 }
 
 function buildReasoningBox(statusText) {
@@ -335,8 +368,9 @@ export function createStreamingCard() {
         if (!userToggled) det.open = false;
     }
 
+    const followOnCreate = isNearBottom(chatArea);
     chatArea.append(det, card);
-    scrollChatToBottom();
+    if (followOnCreate) scrollChatToBottom();
 
     return {
         card,
@@ -357,6 +391,7 @@ export function createStreamingCard() {
                 contentNode.appendData(content);
             }
             if (chatWasNearBottom) scrollChatToBottom();
+            else if (!rebuilding && (content || reasoning)) flagUnseenOutput();
         },
         remove() {
             det.remove();

@@ -249,6 +249,28 @@ flex-wrap: wrap;
 }
 
 /* Footer Input */
+/* Zero-height strip between the transcript and the composer; the tag floats over the transcript's bottom edge. */
+.new-output-anchor {
+position: relative;
+height: 0;
+flex-shrink: 0;
+z-index: 5;
+}
+#new-output-tag {
+position: absolute;
+left: 50%;
+bottom: 10px;
+transform: translateX(-50%);
+padding: 5px 14px;
+border-radius: 999px;
+border-color: var(--accent);
+background: var(--accent);
+color: #fff;
+font-weight: 600;
+box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+#new-output-tag:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+
 footer.composer {
 padding: 10px 14px;
 background: var(--panel);
