@@ -188,6 +188,24 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         payload["messages"] = pruned
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
+    def trace_tool_definitions(self, body: bytes) -> None:
+        """Log the tool definitions in the final payload forwarded to llama-server (--trace-tools)."""
+        try:
+            tools = json.loads(body.decode("utf-8")).get("tools")
+        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+            return
+        if not isinstance(tools, list):
+            _log(logging.INFO, "[trace-tools] payload has no tools")
+            return
+        _log(logging.INFO, f"[trace-tools] {len(tools)} tool(s) sent to llama-server")
+        for tool in tools:
+            fn = tool.get("function", {}) if isinstance(tool, dict) else {}
+            params = fn.get("parameters", {}).get("properties", {}) if isinstance(fn.get("parameters"), dict) else {}
+            _log(logging.INFO, f"[trace-tools] {fn.get('name')}: {fn.get('description')!r}")
+            for pname, pschema in params.items():
+                desc = pschema.get("description") if isinstance(pschema, dict) else None
+                _log(logging.INFO, f"[trace-tools]   .{pname}: {desc!r}")
+
     def proxy_llama(self):
         upstream = urllib.parse.urlparse(CONFIG["llama_url"])
         conn_cls = http.client.HTTPSConnection if upstream.scheme == "https" else http.client.HTTPConnection
@@ -196,6 +214,8 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         body = self.read_body() if self.command in ("POST", "PUT", "PATCH") else None
         if body and self.command == "POST" and urllib.parse.urlparse(self.path).path == "/v1/chat/completions":
             body = self.apply_context_budget(body)
+            if CONFIG.get("trace_tools"):
+                self.trace_tool_definitions(body)
         fwd_headers = {}
         for k, v in self.headers.items():
             if k.lower() in ("host", "connection", "content-length", "transfer-encoding", "accept-encoding"):
@@ -331,6 +351,7 @@ def main():
     parser.add_argument("--with-tasks", action="store_true", help="Enable /api/tasks (server-side Python task sandbox). Off by default.")
     parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
     parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
+    parser.add_argument("--trace-tools", action="store_true", help="Log every tool name, description and parameter description in each /v1/chat/completions payload forwarded to llama-server (noisy; for debugging)")
     args = parser.parse_args()
 
     ws = Path(args.workspace).resolve()
@@ -344,6 +365,7 @@ def main():
     CONFIG["context_max_chars"] = max(0, args.context_max_chars)
     CONFIG["max_tool_output"] = max(0, args.max_tool_output)
     CONFIG["with_tasks"] = args.with_tasks
+    CONFIG["trace_tools"] = args.trace_tools
     tool_scheduler.start(CONFIG)
 
     server = ThreadingHTTPServer((args.host, args.port), MiddlemanHandler)

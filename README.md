@@ -36,6 +36,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
 | `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
 | `--context-max-chars` | `92000` | Character cap for `/v1/chat/completions` payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables pruning. |
+| `--trace-tools` | off | Logs each tool name, description and parameter description in every `/v1/chat/completions` payload forwarded to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
 | `--with-tasks` | off | Enables the `/api/tasks*` endpoints (server-side Python task sandbox). When off, those paths are not served. |
 
 ## API overview
