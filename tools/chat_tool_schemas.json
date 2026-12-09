@@ -237,6 +237,48 @@
   {
     "type": "function",
     "function": {
+      "name": "make_user_dir",
+      "description": "Creates a directory (and any missing parent directories) in the jailed workspace. Fails if it already exists.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Directory path relative to the workspace, e.g. 'projects/demo'."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "remove_user_dir",
+      "description": "Removes a directory from the jailed workspace. By default only an empty directory is removed; set `force` to delete it together with everything inside (like rm -rf). Irreversible: use backup_user_file for files you may need.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Directory path relative to the workspace."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "true to remove a non-empty directory and all its contents (default false)."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "backup_user_file",
       "description": "Creates a timestamped backup snapshot of a workspace file under backups/.",
       "parameters": {

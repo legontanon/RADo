@@ -246,6 +246,22 @@ class ServerChatTests(ServerCase):
         points = {t["name"]: t["enabled"] for t in self.request("GET", "/api/trace")[1]["tracepoints"]}
         self.assertEqual(points, {"tools": False, "tool-args": True})
 
+    def test_llm_can_make_and_remove_directories(self):
+        sid = self.new_chat()
+        ws = Path(self.tmp.name) / "ws"
+        script = [("make_user_dir", {"name": "a/b"}), ("write_user_file", {"name": "a/b/f.txt", "content": "x"}),
+                  ("remove_user_dir", {"name": "a"}), ("remove_user_dir", {"name": "a", "force": True}),
+                  ("remove_user_dir", {"name": "../x", "force": True})]
+        self.llama.script = [[("tool", n, json.dumps(a))] for n, a in script] + [["done"]]
+        self.assertEqual(self.send(sid)[0], 202)
+        wait_for(self.finished(sid), what="run end")
+        results = [m["content"] for m in self.messages(sid) if m["role"] == "tool"]
+        self.assertIn('Created directory "a/b"', results[0])
+        self.assertIn("not empty", results[2])
+        self.assertIn('Removed directory "a"', results[3])
+        self.assertIn("traversal", results[4])
+        self.assertFalse((ws / "a").exists())
+
     def test_chat_keeps_running_without_any_browser_and_a_late_reader_sees_the_stream(self):
         sid = self.new_chat()
         gate = threading.Event()

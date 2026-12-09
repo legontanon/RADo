@@ -452,6 +452,26 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         handler.send_json(200, {"deleted": rel_posix(ws, target)})
         return True
 
+    if path == "/api/files/rmdir":
+        body = handler.read_json_body()
+        name = body.get("name", "")
+        force = bool(body.get("force", False))
+        target = resolve_jailed_path(ws, name, allow_dir=True)
+        if not target.exists():
+            raise FileNotFoundError(f"Directory '{name}' not found.")
+        if not target.is_dir():
+            raise ValueError(f"'{name}' is not a directory.")
+        rel = rel_posix(ws, target)
+        if force:
+            shutil.rmtree(target)
+        else:
+            try:
+                target.rmdir()
+            except OSError as exc:
+                raise ValueError(f"Directory '{name}' is not empty (use force=true to remove it and its contents).") from exc
+        handler.send_json(200, {"deleted": rel})
+        return True
+
     if path == "/api/files/backup":
         body = handler.read_json_body()
         name = body.get("name", "")

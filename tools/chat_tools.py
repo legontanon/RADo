@@ -221,6 +221,19 @@ def _delete_user_file(args, ctx):
     return f"Deleted \"{res['deleted']}\"."
 
 
+def _make_user_dir(args, ctx):
+    res = _call(tool_files, "POST", "/api/files/mkdir", ctx["config"], body=_drop_none({"name": args.get("name")}))
+    ctx["changed"].append(res["name"])
+    return f"Created directory \"{res['name']}\"."
+
+
+def _remove_user_dir(args, ctx):
+    res = _call(tool_files, "POST", "/api/files/rmdir", ctx["config"],
+                body=_drop_none({"name": args.get("name"), "force": bool(args.get("force"))}))
+    ctx["changed"].append(res["deleted"])
+    return f"Removed directory \"{res['deleted']}\"."
+
+
 def _backup_user_file(args, ctx):
     res = _call(tool_files, "POST", "/api/files/backup", ctx["config"],
                 body={"name": args.get("name"), "label": args.get("label") or ""})
@@ -317,7 +330,8 @@ HANDLERS = {
     "append_user_file": _append_user_file,
     "rename_user_file": _rename_user_file,
     "delete_user_file": _delete_user_file,
-    "backup_user_file": _backup_user_file,
+    "make_user_dir": _make_user_dir,
+    "remove_user_dir": _remove_user_dir,    "backup_user_file": _backup_user_file,
     "web_search": _web_search,
     "web_fetch": _web_fetch,
     "sysjournal_read": _sysjournal_read,
