@@ -44,6 +44,7 @@ from pathlib import Path
 
 from tools import context_budget
 from tools import chat_tools
+from tools import trace as tool_trace
 from tools.chat_store import ChatStore, derive_title, normalize_session, repair_dangling_tool_calls, valid_id
 from tools.chat_text import LoopGuard, ThinkParser, call_signature, stub_old_tool_results
 from tools.chat_tools import StopRequested, ToolError
@@ -281,7 +282,7 @@ def _stream_completion(messages: list, cfg: dict, run: Run) -> dict:
     if cfg["tools"]:
         body["tools"] = cfg["tools"]
         body["tool_choice"] = "auto"
-    if _config.get("trace_tools"):
+    if tool_trace.is_on(_config, "tools"):
         log_tool_definitions(body.get("tools"), lambda m: _log(logging.INFO, m))
 
     upstream = urllib.parse.urlparse(_config["llama_url"])
@@ -367,6 +368,11 @@ def _stream_completion(messages: list, cfg: dict, run: Run) -> dict:
         raise StopRequested()
     think.flush()
     calls = [tool_calls[k] for k in sorted(tool_calls)]
+    if tool_trace.is_on(_config, "tool-args"):
+        for c in calls:
+            raw = c["function"]["arguments"]
+            _log(logging.INFO, f"[trace-tool-args] {c['function']['name']} ({len(raw)} chars raw): "
+                               f"{raw if len(raw) <= 4000 else raw[:2000] + ' ... ' + raw[-1900:]!r}")
     if not "".join(content) and not calls:
         _log(logging.WARNING, "Empty completion (no content, no tool calls): likely immediate EOS or tool-call parse miss "
                               f"(check llama-server --jinja); finish_reason={finish_reason}")

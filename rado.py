@@ -32,6 +32,7 @@ from tools import tasks as tool_tasks
 from tools import scheduler as tool_scheduler
 from tools import llama as tool_llama
 from tools import chats as tool_chats
+from tools import trace as tool_trace
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -56,6 +57,7 @@ TOOL_MODULES = [
     tool_sysjournal,
     tool_tasks,
     tool_scheduler,
+    tool_trace,
     tool_llama,
     tool_chats,
 ]
@@ -206,7 +208,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         body = self.read_body() if self.command in ("POST", "PUT", "PATCH") else None
         if body and self.command == "POST" and urllib.parse.urlparse(self.path).path == "/v1/chat/completions":
             body = self.apply_context_budget(body)
-            if CONFIG.get("trace_tools"):
+            if tool_trace.is_on(CONFIG, "tools"):
                 self.trace_tool_definitions(body)
         fwd_headers = {}
         for k, v in self.headers.items():
@@ -345,6 +347,7 @@ def main():
     parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
     parser.add_argument("--chats-dir", default=None, help="Directory for server-side chat sessions, one JSON file each (default: a 'chats' directory next to --workspace, outside the file jail)")
     parser.add_argument("--trace-tools", action="store_true", help="Log every tool name, description and parameter description in each /v1/chat/completions payload forwarded to llama-server (noisy; for debugging)")
+    parser.add_argument("--trace-tool-args", action="store_true", help="Log the raw tool-call arguments exactly as received from llama-server, before parsing (for debugging lost or altered characters such as trailing newlines)")
     args = parser.parse_args()
 
     ws = Path(args.workspace).resolve()
@@ -358,7 +361,7 @@ def main():
     CONFIG["context_max_chars"] = max(0, args.context_max_chars)
     CONFIG["max_tool_output"] = max(0, args.max_tool_output)
     CONFIG["with_tasks"] = args.with_tasks
-    CONFIG["trace_tools"] = args.trace_tools
+    tool_trace.init(CONFIG, [n for n, on in (("tools", args.trace_tools), ("tool-args", args.trace_tool_args)) if on])
     CONFIG["chats_dir"] = Path(args.chats_dir).resolve() if args.chats_dir else ws.parent / "chats"
     CONFIG["log"] = _log
     tool_chats.start(CONFIG)

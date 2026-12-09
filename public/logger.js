@@ -1,6 +1,7 @@
 // logger.js
 // Domain-scoped console logger (window.dbg / window.radoLog).
 
+import { apiJson } from "./api.js";
 import { KEYS, readJsonStorage, writeJsonStorage } from "./storage.js";
 
 export const LOG_LEVELS = { off: 0, error: 1, warn: 2, info: 3, debug: 4, trace: 5 };
@@ -51,8 +52,21 @@ export const dbgApi = {
             "  dbg.solo('api', 'tools')     Mute all except specified domains at debug",
             "  dbg.mute('ui', 'stage')      Mute specific domains",
             "  dbg.status()                 Show current config",
-            "  dbg.reset()                  Restore defaults"
+            "  dbg.reset()                  Restore defaults",
+            "  dbg.trace()                  List server tracepoints and whether they are on",
+            "  dbg.trace('tool-args', true) Switch a server tracepoint on/off at runtime ('*' = all)"
         ].join("\n"));
+    },
+    async trace(name, enabled = true) {
+        const data = name === undefined
+            ? await apiJson("/api/trace")
+            : await apiJson("/api/trace", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name, enabled: Boolean(enabled) })
+            });
+        console.table(data.tracepoints);
+        return data.tracepoints;
     },
     level(lvl) {
         if (!(lvl in LOG_LEVELS)) return console.warn("Invalid level:", lvl);

@@ -38,6 +38,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--context-max-chars` | `92000` | Character cap for `/v1/chat/completions` payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables pruning. |
 | `--chats-dir` | `chats/` next to `--workspace` | Where server-side chats are stored, one JSON file per chat. Kept outside the workspace jail, so the model's file tools cannot reach it. |
 | `--trace-tools` | off | Logs each tool name, description and parameter description in every chat request sent to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
+| `--trace-tool-args` | off | Logs each tool call's raw JSON arguments exactly as llama-server streamed them, before parsing. Use it to tell whether a lost character (e.g. a trailing newline) was already missing upstream. Noisy; for debugging. |
 | `--with-tasks` | off | Enables the `/api/tasks*` endpoints (server-side Python task sandbox). When off, those paths are not served. |
 
 ## API overview
@@ -45,7 +46,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/info` | Server status. |
-| GET | `/api/llama/props` | Read the configured llama-server's `/props` JSON object. |
+| GET, POST | `/api/trace` | List debug tracepoints, or switch one on or off with `{name, enabled}` (`name` `*` = all). || GET | `/api/llama/props` | Read the configured llama-server's `/props` JSON object. |
 | GET | `/api/files` | List workspace files, sorted by modification time. |
 | GET | `/api/files/directories` | List workspace directories, including empty directories. |
 | GET | `/api/files/events` | Server-Sent Events stream. Sends a `files` event when the workspace listing changes (checked every 3 s). The UI uses it to refresh the Explorer. |
@@ -141,6 +142,10 @@ Before forwarding a chat request, RADo stubs out all but the two newest `tool` o
 ## Logging
 
 When `/dev/log` exists, RADo sends its logs to syslog, so journald keeps them. Request lines are logged at `info`, errors at `err`, and the startup banner at `notice`, each prefixed `RADo:`. Read them with `journalctl --user -g RADo` or `sysjournal`. The `/api/journal` endpoint reads only units listed in `--journal-units`, so add `rado` (or the name of the unit that runs RADo) to that list to view these logs through it. Without `/dev/log` (macOS, containers), logs go to stderr instead.
+
+### Debug tracepoints
+
+Noisy debug logging lives in named tracepoints (`tools`, `tool-args`; see `tools/trace.py`). They are off by default. `--trace-tools` and `--trace-tool-args` only set the initial state; any tracepoint can be switched at runtime from the browser console with `dbg.trace()` (list), `dbg.trace('tool-args', true)` or `dbg.trace('*', false)`, or via `POST /api/trace`. The setting lasts until the server restarts.
 
 ### Running as a systemd user service
 
