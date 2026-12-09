@@ -1,5 +1,6 @@
 // Client tool: read the systemd user journal for a unit (default llama-server) via the Python middleman.
 import { apiJson } from "../api.js";
+import { capToolOutput } from "../tool_output.js";
 
 export const schemas = [
     {
@@ -39,6 +40,6 @@ export const handlers = {
         }
         if (!res.text?.trim()) return `No matching journal entries for unit ${res.unit}.`;
         const header = res.truncated ? `[showing last ${res.lines} of ${res.total_matches} matches]\n` : "";
-        return header + res.text;
+        return await capToolOutput(header + res.text, "sysjournal");
     }
 };

@@ -1,5 +1,6 @@
 // Autonomous client tool collection: web_search & web_fetch via middleman.py.
 import { apiJson } from "../api.js";
+import { capToolOutput } from "../tool_output.js";
 
 export const schemas = [
     {
@@ -44,7 +45,7 @@ export const handlers = {
             signal: ctx.signal
         });
         if (!res.results?.length) return `No results found for "${res.query}".`;
-        return res.results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join("\n\n");
+        return await capToolOutput(res.results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join("\n\n"), "web_search");
     },
 
     async web_fetch(args, ctx) {
@@ -57,6 +58,6 @@ export const handlers = {
         const linksText = res.links?.length
             ? "\n\nLinks:\n" + res.links.slice(0, 15).map((l) => `- ${l.text || l.url}: ${l.url}`).join("\n")
             : "";
-        return `URL: ${res.url} (HTTP ${res.status})\nTitle: ${res.title || "(none)"}\n\n${res.content || ""}${linksText}`;
+        return await capToolOutput(`URL: ${res.url} (HTTP ${res.status})\nTitle: ${res.title || "(none)"}\n\n${res.content || ""}${linksText}`, "web_fetch");
     }
 };
