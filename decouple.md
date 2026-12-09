@@ -64,7 +64,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 
 ### 5. Server
 
-- [ ] Move the jail (`resolve_jailed_path`, `JailError`, `rel_posix`) to `tools/jail.py`. Keep it free of server-only imports so `task_runner.py` can still use it.
+- [x] Move the jail (`resolve_jailed_path`, `JailError`, `rel_posix`) to `tools/jail.py`. Keep it free of server-only imports so `task_runner.py` can still use it.
 - [ ] Replace `CONFIG` dict access with a typed `Config` object passed explicitly.
 - [ ] Move the llama proxy and static serving out of `rado.py` into `proxy.py` and `static.py`.
 
@@ -85,3 +85,4 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 | 2026-12-09 | Step 2 done | Extracted `chat_view.js`, `run_state.js`, `composer.js`, `sessions.js`, `agent_loop.js`, `settings_modal.js`; `main.js` 1259 -> ~150 lines (wiring and `init()` only). Landed as one commit because `main.js` could not be split piecemeal without breaking the chat tests. Smoke test and chat tests pass; not yet checked in a browser. Tool context bag is unchanged (step 3). |
 | 2026-12-09 | Step 3 | Added an awaitable event bus for file, chat, and stage notifications; retained explicit request/response delegation. Peek now indicates external file changes without discarding edits. Automated smoke and UI-module tests pass; browser check unavailable. |
 | 2026-12-09 | Step 4 | Split `client_core.js` into eight modules in one commit, then migrated every import and deleted it in a second. Smoke and UI-module tests pass; browser check unavailable. |
+| 2026-12-09 | Step 5: jail | Moved the jail to `tools/jail.py`; `files`, `tasks`, `scheduler`, `task_runner` and `rado.py` import it directly. Smoke test passes. |

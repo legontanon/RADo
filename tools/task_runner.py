@@ -24,6 +24,7 @@ REPO_ROOT = RUNNER.parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools import files as tool_files  # noqa: E402
+from tools import jail as tool_jail  # noqa: E402
 from tools import sysjournal as tool_sysjournal  # noqa: E402
 
 MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
@@ -100,7 +101,7 @@ def _audit_hook(event: str, args: tuple) -> None:
 # ---- `rado` helper module exposed to task scripts -------------------------
 
 def _jail(name: str) -> Path:
-    return tool_files.resolve_jailed_path(WORKSPACE_PATH, name)
+    return tool_jail.resolve_jailed_path(WORKSPACE_PATH, name)
 
 
 def _files_list() -> list:
@@ -120,7 +121,7 @@ def _files_write(name: str, content: str) -> str:
     target = _jail(name)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
-    return tool_files.rel_posix(WORKSPACE_PATH, target)
+    return tool_jail.rel_posix(WORKSPACE_PATH, target)
 
 
 def _files_append(name: str, content: str) -> str:
@@ -128,7 +129,7 @@ def _files_append(name: str, content: str) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as fh:
         fh.write(content)
-    return tool_files.rel_posix(WORKSPACE_PATH, target)
+    return tool_jail.rel_posix(WORKSPACE_PATH, target)
 
 
 def _files_patch(name: str, find: str, replace: str, replace_all: bool = False) -> int:

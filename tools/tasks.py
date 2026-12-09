@@ -17,7 +17,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from tools.files import rel_posix
+from tools.jail import rel_posix
 
 TASKS_DIRNAME = "tasks"
 RUNNER = Path(__file__).resolve().parent / "task_runner.py"

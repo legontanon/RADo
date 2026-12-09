@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from tools import files as tool_files
+from tools import jail as tool_jail
 from tools import web as tool_web
 from tools import sysjournal as tool_sysjournal
 from tools import context_budget as tool_context_budget
@@ -127,7 +128,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
             for mod in TOOL_MODULES:
                 if hasattr(mod, "handle_get") and mod.handle_get(self, path, parsed.query, CONFIG):
                     return
-        except tool_files.JailError as exc:
+        except tool_jail.JailError as exc:
             return self.send_json(403, {"error": str(exc)})
         except Exception as exc:
             return self.send_json(400, {"error": str(exc)})
@@ -151,7 +152,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
                 if hasattr(mod, "handle_post") and mod.handle_post(self, path, parsed.query, CONFIG):
                     return
             return self.send_json(404, {"error": f"Unknown endpoint: {path}"})
-        except tool_files.JailError as exc:
+        except tool_jail.JailError as exc:
             return self.send_json(403, {"error": str(exc)})
         except FileNotFoundError as exc:
             return self.send_json(404, {"error": str(exc)})

@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 from tools import tasks as tool_tasks
-from tools.files import JailError, resolve_jailed_path
+from tools.jail import JailError, resolve_jailed_path
 
 SCHEDULES_FILE = "schedules.json"
 RUNS_FILE = "scheduler/runs.jsonl"
