@@ -44,6 +44,7 @@ CONFIG = {
     "web_timeout": 15,
     "journal_units": ["llama-server"],
     "with_tasks": False,
+    "max_tool_output": 16_000,  # default chars of tool output returned inline; larger output goes to outputs/
     "context_max_chars": 92_000,  # ~24-26K tokens; headroom in a 32K window
 }
 
@@ -124,7 +125,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         if path.startswith("/v1/"):
             return self.proxy_llama()
         if path == "/api/info":
-            return self.send_json(200, {"ok": True, "yolo": False, "features": {"tasks": bool(CONFIG.get("with_tasks"))}})
+            return self.send_json(200, {"ok": True, "yolo": False, "features": {"tasks": bool(CONFIG.get("with_tasks"))}, "max_tool_output": CONFIG["max_tool_output"]})
 
         try:
             for mod in TOOL_MODULES:
@@ -328,6 +329,7 @@ def main():
     parser.add_argument("--allow-private-web", action="store_true", help="Allow web_fetch to access local/private IPs")
     parser.add_argument("--journal-units", default="llama-server", help="Comma-separated systemd user units readable via /api/journal (default: llama-server)")
     parser.add_argument("--with-tasks", action="store_true", help="Enable /api/tasks (server-side Python task sandbox). Off by default.")
+    parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
     parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
     args = parser.parse_args()
 
@@ -340,6 +342,7 @@ def main():
     CONFIG["allow_private_web"] = args.allow_private_web
     CONFIG["journal_units"] = [u.strip() for u in args.journal_units.split(",") if u.strip()]
     CONFIG["context_max_chars"] = max(0, args.context_max_chars)
+    CONFIG["max_tool_output"] = max(0, args.max_tool_output)
     CONFIG["with_tasks"] = args.with_tasks
     tool_scheduler.start(CONFIG)
 
@@ -350,6 +353,7 @@ def main():
         f"  Workspace  : {CONFIG['workspace']} (jailed)",
         f"  llama-srv  : {CONFIG['llama_url']}",
         f"  Journal    : {', '.join(CONFIG['journal_units'])}",
+        f"  Tool output: {CONFIG['max_tool_output']} chars inline, larger saved to outputs/",
         f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}",
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
         f"  Scheduler  : {tool_scheduler.describe()}",

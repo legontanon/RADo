@@ -1,6 +1,7 @@
 // Tool registry: which client tool modules are active, their schemas/handlers, and the system prompt.
 import { log } from "./logger.js";
 import { apiJson } from "./api.js";
+import { setServerMaxToolOutput } from "./settings.js";
 
 import * as memoryTools from "./tools/memory.js";
 import * as llamaTools from "./tools/llama.js";
@@ -45,6 +46,7 @@ function applyServerFeatures(features) {
 export async function loadServerFeatures() {
     try {
         const info = await apiJson("/api/info");
+        setServerMaxToolOutput(info.max_tool_output);
         applyServerFeatures(info.features || {});
     } catch (err) {
         log.api.warn("Could not read /api/info; optional tools disabled.", err);

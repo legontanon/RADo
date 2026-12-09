@@ -1,5 +1,6 @@
 // Client tool: run a Python script in the server-side task sandbox and wait for its result.
 import { apiJson } from "../api.js";
+import { capToolOutput } from "../tool_output.js";
 
 const POLL_MS = 1000;
 
@@ -51,7 +52,7 @@ export const handlers = {
         while (Date.now() < deadline) {
             await new Promise((resolve) => setTimeout(resolve, POLL_MS));
             const res = await apiJson(`/api/tasks/result?id=${encodeURIComponent(id)}`, { signal: ctx.signal });
-            if (res.status !== "running") return `task ${id}\n` + formatResult(res);
+            if (res.status !== "running") return await capToolOutput(`task ${id}\n` + formatResult(res), "python_task");
         }
         return `task ${id} is still running. Check later with the Tasks panel (id: ${id}).`;
     }

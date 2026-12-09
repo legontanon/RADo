@@ -25,8 +25,23 @@ export function getSettings() {
         maxTurns: Number.isSafeInteger(maxTurns) && maxTurns >= 1 ? maxTurns : 40,
         ctxLimit: Number.isFinite(Number(saved.ctxLimit)) && Number(saved.ctxLimit) >= 1024
             ? Number(saved.ctxLimit)
-            : 32768
+            : 32768,
+        maxToolOutput: getMaxToolOutput()
     };
+}
+
+let serverMaxToolOutput = 16000;
+
+export function setServerMaxToolOutput(n) {
+    if (Number.isSafeInteger(n) && n >= 0) serverMaxToolOutput = n;
+}
+
+export const getServerMaxToolOutput = () => serverMaxToolOutput;
+
+// A UI-saved value overrides the server's --max-tool-output default; 0 means "always save to a file".
+export function getMaxToolOutput() {
+    const saved = readJsonStorage(KEYS.settings, {}).maxToolOutput;
+    return Number.isSafeInteger(saved) && saved >= 0 ? saved : serverMaxToolOutput;
 }
 
 export function saveSettings(s) {

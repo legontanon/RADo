@@ -3,6 +3,7 @@ import { log } from "../logger.js";
 import { generateId } from "../util.js";
 import { getAllFiles, getFileByName, saveFileToDB, writeTextFileToDB, appendFileInDB, patchFileInDB, renameFileInDB, deleteFileFromDB, backupFileInDB } from "../files_db.js";
 import { emit } from "../events.js";
+import { capToolOutput } from "../tool_output.js";
 
 async function handleSandboxFsRpc(op, payload = {}) {
     switch (op) {
@@ -314,10 +315,6 @@ export const handlers = {
         const parts = [];
         if (res.logs?.length) parts.push("Logs:\n" + res.logs.join("\n"));
         parts.push(res.success ? `Result: ${res.result}` : `Error: ${res.error}`);
-        const out = parts.join("\n\n");
-        if (out.length > 16000) {
-            return out.slice(0, 16000) + `\n... [truncated ${out.length - 16000} chars; write large outputs via fs.write()]`;
-        }
-        return out;
+        return await capToolOutput(parts.join("\n\n"), "execute_js");
     }
 };

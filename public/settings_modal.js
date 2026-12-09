@@ -16,6 +16,7 @@ const cfgEndpoint = document.getElementById("cfg-endpoint");
 const cfgModel = document.getElementById("cfg-model");
 const cfgCtx = document.getElementById("cfg-ctx");
 const cfgMaxTurns = document.getElementById("cfg-max-turns");
+const cfgMaxToolOutput = document.getElementById("cfg-max-tool-output");
 const settingsMsg = document.getElementById("settings-msg");
 const modalFileList = document.getElementById("modal-file-list");
 const memoryEditor = document.getElementById("memory-editor");
@@ -110,6 +111,7 @@ export async function openSettingsModal() {
     cfgModel.value = cfg.model;
     cfgCtx.value = String(cfg.ctxLimit);
     cfgMaxTurns.value = String(cfg.maxTurns);
+    cfgMaxToolOutput.value = String(cfg.maxToolOutput);
     settingsMsg.textContent = "";
     memoryEditor.value = JSON.stringify(getLlmMemory(), null, 2);
     memoryMsg.textContent = "";
@@ -126,11 +128,18 @@ export function saveSettingsFromModal() {
         settingsMsg.style.color = "var(--red)";
         return;
     }
+    const maxToolOutput = Number(cfgMaxToolOutput.value);
+    if (cfgMaxToolOutput.value.trim() === "" || !Number.isSafeInteger(maxToolOutput) || maxToolOutput < 0) {
+        settingsMsg.textContent = "Max tool output must be a whole number of characters (0 = always save to a file).";
+        settingsMsg.style.color = "var(--red)";
+        return;
+    }
     saveSettings({
         endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
         model: cfgModel.value.trim() || "local-rado",
         ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768),
-        maxTurns
+        maxTurns,
+        maxToolOutput
     });
     updateContextMeter();
     settingsMsg.style.color = "var(--green)";
