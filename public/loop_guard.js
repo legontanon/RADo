@@ -11,6 +11,20 @@ function digest(text) {
     return `${text.length}:${h}`;
 }
 
+// Preview made of whole lines only, so a cut-off name or path can't be mistaken for a real one.
+export function wholeLinePreview(text, limit) {
+    const lines = [];
+    let used = 0;
+    for (const line of text.split("\n")) {
+        const clean = line.trim();
+        if (!clean) continue;
+        if (used + clean.length > limit) break;
+        lines.push(clean);
+        used += clean.length + 3;
+    }
+    return lines.join(" | ");
+}
+
 export function callSignature(name, rawArgs) {
     let args = rawArgs || "";
     try { args = JSON.stringify(JSON.parse(rawArgs || "{}")); } catch { /* keep raw text */ }
@@ -64,7 +78,7 @@ export function stubOldToolResults(messages) {
         if (m.role !== "tool" || i >= lastUser) return m;
         const text = String(m.content || "");
         if (text.length < STUB_MIN_CHARS) return m;
-        const preview = text.slice(0, STUB_PREVIEW_CHARS).replace(/\s+/g, " ").trim();
-        return { ...m, content: `[Earlier ${m._toolName || "tool"} output omitted to save context: ${text.length} chars, ${text.split("\n").length} lines. Starts: "${preview}"]` };
+        const preview = wholeLinePreview(text, STUB_PREVIEW_CHARS);
+        return { ...m, content: `[Earlier ${m._toolName || "tool"} output omitted to save context: ${text.length} chars, ${text.split("\n").length} lines. First lines: "${preview}"]` };
     });
 }

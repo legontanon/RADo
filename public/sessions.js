@@ -1,5 +1,6 @@
 // Session actions (create, switch, duplicate, delete, fork, compact, undo) and the context meter.
 import { generateId } from "./util.js";
+import { wholeLinePreview } from "./loop_guard.js";
 import { getSettings } from "./settings.js";
 import { state, createEmptySessionObject, saveSessions, getActiveSession } from "./state.js";
 import { getSystemPrompt } from "./tool_registry.js";
@@ -191,8 +192,8 @@ export function compactActiveSession() {
         } else if (m.role === "tool" && typeof m.content === "string" && m.content.length > 1000 && !m.content.startsWith("[COMPACTED BY USER")) {
             const info = tcMetaById.get(m.tool_call_id);
             const label = info ? `tool=${info.name}${info.args ? " args=" + info.args : ""}` : "tool_result";
-            const omitted = m.content.length - 300;
-            const compacted = `[COMPACTED BY USER: ${label}; ${omitted} chars omitted — do NOT assume omitted content, re-read or use execute_js fs.read()]\n${m.content.slice(0, 300)}…`;
+            const omitted = m.content.length;
+            const compacted = `[COMPACTED BY USER: ${label}; ${omitted} chars omitted — do NOT assume omitted content, re-read or use execute_js fs.read()]\nFirst lines: ${wholeLinePreview(m.content, 300)}`;
             savedChars += m.content.length - compacted.length;
             m.content = compacted;
         }

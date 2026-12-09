@@ -20,14 +20,30 @@ def _msg_chars(msg: dict) -> int:
     return len(content) + len(tool_calls)
 
 
-def enforce_context_budget(messages: list, max_chars: int, keep_recent_tools: int = 2) -> list:
+def _protected_tool_indices(msgs: list, keep_rounds: int) -> set:
+    """Indices of tool results belonging to the last `keep_rounds` assistant tool-call rounds."""
+    protected = set()
+    rounds = 0
+    for i in range(len(msgs) - 1, -1, -1):
+        role = msgs[i].get("role")
+        if role == "tool":
+            protected.add(i)
+        elif role == "assistant" and msgs[i].get("tool_calls"):
+            rounds += 1
+            if rounds >= keep_rounds:
+                break
+    return protected
+
+
+def enforce_context_budget(messages: list, max_chars: int, keep_recent_rounds: int = 3) -> list:
     if not messages or not all(isinstance(m, dict) for m in messages):
         return messages
 
     msgs = [dict(m) for m in messages]
 
     tool_indices = [i for i, m in enumerate(msgs) if m.get("role") == "tool"]
-    stale = tool_indices[:-keep_recent_tools] if keep_recent_tools > 0 else tool_indices
+    protected = _protected_tool_indices(msgs, keep_recent_rounds)
+    stale = [i for i in tool_indices if i not in protected]
     for idx in stale:
         if _msg_chars(msgs[idx]) > len(TOOL_STUB):
             msgs[idx]["content"] = TOOL_STUB
