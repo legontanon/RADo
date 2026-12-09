@@ -86,24 +86,40 @@ async function setup(initialSettings = {}) {
         },
         "./explorer.js": { renderExplorerTree() {} }
     };
-    const source = (await readFile(new URL("../public/main.js", import.meta.url), "utf8"))
-        .replace(/\ninit\(\);\s*$/, "\nexport { processUserMessage, switchToSession, createNewSession, duplicateSession, deleteSession, streamingSessions, generationNotices, saveSettingsFromModal, openSettingsModal };\n");
+    // The extracted UI modules run for real; everything else imported by them is a stub.
+    const realNames = ["run_state", "chat_view", "composer", "sessions", "agent_loop", "settings_modal"];
+    const sources = new Map();
+    for (const name of realNames) {
+        sources.set(`./${name}.js`, await readFile(new URL(`../public/${name}.js`, import.meta.url), "utf8"));
+    }
     const context = vm.createContext({ document, AbortController, DOMException, console, setTimeout });
-    const app = new vm.SourceTextModule(source, { context });
-    await app.link(async (specifier) => {
+    const real = new Map();
+    for (const [specifier, source] of sources) real.set(specifier, new vm.SourceTextModule(source, { context }));
+    const stubs = new Map();
+    const stubFor = (specifier) => {
+        if (stubs.has(specifier)) return stubs.get(specifier);
         const values = modules[specifier] || {};
-        const requested = new Set();
+        const requested = new Set(Object.keys(values));
         const importPattern = new RegExp(`import\\s*\\{([^}]+)\\}\\s*from\\s*"${specifier.replaceAll(".", "\\.")}"`, "g");
-        for (const match of source.matchAll(importPattern)) {
-            for (const name of match[1].split(",")) requested.add(name.trim().split(/\s+as\s+/)[0]);
+        for (const source of sources.values()) {
+            for (const match of source.matchAll(importPattern)) {
+                for (const name of match[1].split(",")) requested.add(name.trim().split(/\s+as\s+/)[0]);
+            }
         }
-        for (const name of Object.keys(values)) requested.add(name);
-        return new vm.SyntheticModule([...requested], function () {
+        const stub = new vm.SyntheticModule([...requested], function () {
             for (const name of requested) this.setExport(name, values[name] ?? (() => {}));
         }, { context });
-    });
-    await app.evaluate();
-    return { app: app.namespace, state, first, second, elements, requests, handlers, getSaved: () => saved, getSettings: () => settings };
+        stubs.set(specifier, stub);
+        return stub;
+    };
+    const linker = async (specifier) => real.get(specifier) || stubFor(specifier);
+    const app = {};
+    for (const module of real.values()) {
+        await module.link(linker);
+        await module.evaluate();
+        Object.assign(app, module.namespace);
+    }
+    return { app, state, first, second, elements, requests, handlers, getSaved: () => saved, getSettings: () => settings };
 }
 
 const response = (content) => ({ content, reasoning: "", toolCalls: [], usage: null });

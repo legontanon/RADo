@@ -32,13 +32,16 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 
 - [x] `llm_stream.js`: `callLlmStream` (now takes `tools` as a parameter instead of reading a global)
 - [x] `tool_registry.js`: tool collections, feature gating, system prompt, handler lookup
-- [ ] `agent_loop.js`: agent loop and `executeToolCall`
-- [ ] `sessions.js`: session CRUD, compaction, undo, context meter
-- [ ] `chat_view.js`: message cards, streaming card, chat filters
-- [ ] `explorer.js`: explorer tree
+- [x] `agent_loop.js`: agent loop and `executeToolCall`
+- [x] `sessions.js`: session CRUD, compaction, undo, context meter
+- [x] `chat_view.js`: message cards, streaming card, chat filters (session actions arrive through `initChatView` hooks, so it does not import `sessions.js`)
+- [x] `run_state.js`: `streamingSessions`, `runningSessions`, `generationNotices` shared by the loop, sessions and chat view
+- [x] `composer.js`: prompt box, send/stop buttons, busy state
+- [x] `explorer.js`: explorer tree
 - [x] `file_peek.js`: file peek view (owns its DOM and state; talks to the app only through `initFilePeek` callbacks and a small query API)
-- [ ] `settings_modal.js`: settings modal and uploads
-- [ ] `main.js`: wiring, `bindEvents`, and `init()` only
+- [x] `settings_modal.js`: settings modal and uploads
+- [x] `main.js`: wiring, `bindEvents`, and `init()` only
+- [x] `tests/chat_switch.test.mjs` now loads the real extracted modules and stubs only `client_core`, `markdown`, `llm_stream`, `tool_registry`, `explorer` and the rest. Run it with `node --experimental-vm-modules --test tests/chat_switch.test.mjs`.
 
 ### 3. Replace the tool context bag with a small event bus
 
@@ -77,3 +80,4 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 | 2026-12-08 | Step 1 done | `smoke_test.py` added; all 33 checks pass on the baseline. |
 | 2026-12-08 | Step 2 started | Extracted `llm_stream.js` and `tool_registry.js`; `main.js` 1952 -> 1783 lines. |
 | 2026-12-08 | Step 2: file peek | Extracted `file_peek.js`; `main.js` 1783 -> 1609 lines. Explorer now queries peek via functions instead of reading its state. |
+| 2026-12-09 | Step 2 done | Extracted `chat_view.js`, `run_state.js`, `composer.js`, `sessions.js`, `agent_loop.js`, `settings_modal.js`; `main.js` 1259 -> ~150 lines (wiring and `init()` only). Landed as one commit because `main.js` could not be split piecemeal without breaking the chat tests. Smoke test and chat tests pass; not yet checked in a browser. Tool context bag is unchanged (step 3). |
