@@ -160,7 +160,10 @@ export function renderMessageCard(msg, msgIndex) {
         : isToolCallMsg ? "RADo · Tool Call"
         : "RADo";
     const hidden = Boolean(msg._hidden);
-    if (hiddenKinds.has(kind)) return card;
+    // An assistant message carries reasoning and text next to its tool calls; each has its own filter,
+    // so hiding the "tool-call" or "assistant" kind must not take the other parts with it.
+    const kindHidden = hiddenKinds.has(kind);
+    if (kindHidden && msg.role !== "assistant") return card;
 
     const appendHeader = (target, label, withActions = true) => {
         const head = document.createElement("div");
@@ -175,6 +178,7 @@ export function renderMessageCard(msg, msgIndex) {
         target.appendChild(head);
     };
 
+    if (hidden && kindHidden) return card;
     if (hidden) {
         appendHeader(card, roleLabel);
         card.classList.add("hidden-msg");
@@ -223,12 +227,14 @@ export function renderMessageCard(msg, msgIndex) {
             appendContent(responseCard);
             chatArea.appendChild(responseCard);
         }
+        if (kindHidden) return card;
         appendHeader(card, "RADo · Tool Call");
         appendToolCalls(card);
         chatArea.appendChild(card);
         return card;
     }
 
+    if (kindHidden) return card;
     appendHeader(card, roleLabel);
     if (msg.content) appendContent(card);
     if (isToolCallMsg) appendToolCalls(card);
