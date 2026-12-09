@@ -43,6 +43,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/info` | Server status. |
+| GET | `/api/llama/props` | Read the configured llama-server's `/props` JSON object. |
 | GET | `/api/files` | List workspace files, sorted by modification time. |
 | GET | `/api/files/directories` | List workspace directories, including empty directories. |
 | GET | `/api/files/events` | Server-Sent Events stream. Sends a `files` event when the workspace listing changes (checked every 3 s). The UI uses it to refresh the Explorer. |
@@ -61,6 +62,11 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | any | `/v1/*` | Streaming reverse proxy to llama-server. |
 
 All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
+
+At UI startup, llama-server properties are loaded into persistent LLM memory under
+`llama_props`. The `get_llama_props` tool reads that snapshot; reload the UI to
+refresh it. If loading fails, the UI reports the error and removes the old snapshot.
+Properties come from `--llama-url`, not a custom chat endpoint in settings.
 
 ## Security
 

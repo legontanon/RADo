@@ -30,6 +30,7 @@ from tools import sysjournal as tool_sysjournal
 from tools import context_budget as tool_context_budget
 from tools import tasks as tool_tasks
 from tools import scheduler as tool_scheduler
+from tools import llama as tool_llama
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -53,6 +54,7 @@ TOOL_MODULES = [
     tool_sysjournal,
     tool_tasks,
     tool_scheduler,
+    tool_llama,
 ]
 
 

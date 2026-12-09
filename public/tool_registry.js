@@ -3,6 +3,7 @@ import { log } from "./logger.js";
 import { apiJson } from "./api.js";
 
 import * as memoryTools from "./tools/memory.js";
+import * as llamaTools from "./tools/llama.js";
 import * as fileTools from "./tools/files.js";
 import * as webTools from "./tools/web.js";
 import * as sysjournalTools from "./tools/sysjournal.js";
@@ -14,6 +15,7 @@ import * as chatTools from "./tools/chat.js";
 const TOOL_COLLECTIONS = [
     sandboxTools,
     memoryTools,
+    llamaTools,
     fileTools,
     webTools,
     sysjournalTools,
@@ -57,6 +59,7 @@ function buildSystemPrompt(tasksEnabled) {
     "CAPABILITIES & TOOLS:",
     "- `execute_js`: Run JavaScript in a network-isolated browser sandbox with an async `fs` workspace bridge (`await fs.list()`, `await fs.read(name)`, `await fs.readBytes(name)`, `await fs.write(name, content)`, `await fs.writeBytes(name, uint8Array)`, `await fs.append(name, content)`, `await fs.patch(name, find, replace)`, `await fs.transform(name, fn, outName?)`, `await fs.rename(old, new)`, `await fs.delete(name)`, `await fs.backup(name, label)`, `await fs.exists(name)`).",
     "- `get_memory` / `save_memory` / `delete_memory`: Persistent JSON key-value memory in localStorage. Check `get_memory` when recalling facts instead of assuming.",
+    "- `get_llama_props`: Read llama-server properties loaded at startup.",
     "- `list_user_files` / `read_user_file` / `write_user_file` / `patch_user_file` / `append_user_file` / `rename_user_file` / `delete_user_file` / `backup_user_file`: Persistent files on disk inside the jailed workspace directory. `read_user_file` supports exact 1-indexed `start_line`/`end_line` pagination as well as `offset`/`max_chars`.",
     "- `web_search` / `web_fetch`: Search the web and fetch readable text/links from public HTTP/HTTPS URLs via the Python middleman.",
     "- `show_in_window` / `stage_eval` / `read_stage_log`: Interactive HTML/Canvas/SVG/Three.js Stage window with live DOM/state evaluation (`stage_eval`) and automatic logging to `stage.log`.",

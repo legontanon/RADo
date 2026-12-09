@@ -26,6 +26,7 @@ import {
 import { processUserMessage, stopActiveGeneration } from "./agent_loop.js";
 import { initSettingsModal, openSettingsModal, isSettingsOpen, requestUpload, refreshSettingsFilesIfOpen } from "./settings_modal.js";
 import * as stageTools from "./tools/window.js";
+import { loadLlamaProps } from "./tools/llama.js";
 
 const stageWindow = document.getElementById("stage-window");
 const stageHeader = document.getElementById("stage-header");
@@ -145,6 +146,10 @@ async function init() {
     renderExplorerTree();
     syncAllFileViews();
     watchWorkspaceFiles(() => syncAllFileViews());
+    loadLlamaProps().catch((err) => {
+        log.api.warn("Could not load llama-server properties.", err);
+        appendSystemMessage(`Could not load llama-server properties: ${err.message}`, true);
+    });
     log.system.info(`RADo Modular Frontend ready (${getTools().length} tools loaded). Type dbg.help() for logger commands.`);
 }
 
