@@ -394,6 +394,7 @@ export const state = {
     cachedFiles: [],
     middlemanOffline: false,
     activeController: null,
+    generationSessionId: null,
     lastExactTokens: null,
     stageUpdatedInTurn: false,
     zCounter: 45

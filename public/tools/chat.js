@@ -78,8 +78,7 @@ export const handlers = {
             const reply = await ctx.runAgentLoop(worker, args.initial_message.trim(), {
                 depth: (ctx.depth || 0) + 1,
                 maxTurns: Math.max(1, Math.min(12, Number(args.max_turns) || 6)),
-                signal: ctx.signal,
-                renderToMainUI: false
+                signal: ctx.signal
             });
             return JSON.stringify({ session_id: worker.id, title: worker.title, reply });
         }
@@ -98,8 +97,7 @@ export const handlers = {
         const reply = await ctx.runAgentLoop(target, String(args.message || ""), {
             depth: (ctx.depth || 0) + 1,
             maxTurns: Math.max(1, Math.min(12, Number(args.max_turns) || 6)),
-            signal: ctx.signal,
-            renderToMainUI: false
+            signal: ctx.signal
         });
         return JSON.stringify({ session_id: target.id, title: target.title, reply });
     },

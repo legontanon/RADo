@@ -88,6 +88,9 @@ const chatFilter = document.getElementById("chat-filter");
 
 // Card kinds hidden for every session. Per-message hiding lives on msg._hidden.
 const hiddenKinds = new Set(readJsonStorage(KEYS.hiddenKinds, []));
+const streamingSessions = new Map();
+const runningSessions = new Set();
+const generationNotices = new Map();
 
 const stageWindow = document.getElementById("stage-window");
 const stageHeader = document.getElementById("stage-header");
@@ -117,14 +120,18 @@ function renameSession(sess, title) {
     saveSessions();
 }
 
-function setBusyState(busy) {
-    btnSend.classList.toggle("hidden", busy);
-    btnStop.classList.toggle("hidden", !busy);
+function setBusyState() {
+    const busy = Boolean(state.activeController);
+    const isGeneratingChat = busy && state.generationSessionId === state.activeSessionId;
+    btnSend.classList.toggle("hidden", isGeneratingChat);
+    btnStop.classList.toggle("hidden", !isGeneratingChat);
+    btnSend.disabled = busy;
+    btnSend.textContent = busy && !isGeneratingChat ? "Busy" : "Send";
+    btnSend.title = busy && !isGeneratingChat ? "Another chat is generating" : "";
     userInput.disabled = busy;
 }
 
 function createNewSession() {
-    if (state.activeController) state.activeController.abort();
     const s = createEmptySessionObject("New Chat");
     state.sessions.unshift(s);
     state.activeSessionId = s.id;
@@ -133,12 +140,12 @@ function createNewSession() {
     renderExplorerTree();
     renderActiveSessionChat();
     updateContextMeter();
+    setBusyState();
     userInput.focus();
 }
 
 function switchToSession(id) {
     if (id === state.activeSessionId) return;
-    if (state.activeController) state.activeController.abort();
     if (!state.sessions.some((s) => s.id === id)) return;
     state.activeSessionId = id;
     state.lastExactTokens = null;
@@ -146,11 +153,15 @@ function switchToSession(id) {
     renderExplorerTree();
     renderActiveSessionChat();
     updateContextMeter();
+    setBusyState();
     userInput.focus();
 }
 
 function duplicateSession(sess) {
-    if (state.activeController) state.activeController.abort();
+    if (runningSessions.has(sess.id)) {
+        appendSystemMessage("Cannot duplicate a chat while it is running.", true);
+        return;
+    }
     const now = Date.now();
     const copy = {
         ...JSON.parse(JSON.stringify(sess)),
@@ -168,10 +179,16 @@ function duplicateSession(sess) {
     renderExplorerTree();
     renderActiveSessionChat();
     updateContextMeter();
+    setBusyState();
 }
 
 function deleteSession(id) {
-    if (state.activeController && id === state.activeSessionId) state.activeController.abort();
+    if (runningSessions.has(id) && id !== state.generationSessionId) {
+        appendSystemMessage("Cannot delete a delegated chat while it is running.", true);
+        return;
+    }
+    if (state.activeController && id === state.generationSessionId) state.activeController.abort();
+    generationNotices.delete(id);
     state.sessions = state.sessions.filter((s) => s.id !== id);
     if (!state.sessions.length) {
         state.sessions.push(createEmptySessionObject("New Chat"));
@@ -184,6 +201,7 @@ function deleteSession(id) {
     renderExplorerTree();
     renderActiveSessionChat();
     updateContextMeter();
+    setBusyState();
 }
 
 function exportSessionJson(sess) {
@@ -616,12 +634,22 @@ function renderMessageCard(msg, msgIndex) {
 
 function renderActiveSessionChat() {
     const sess = getActiveSession();
+    for (const stream of streamingSessions.values()) stream.ui = null;
     chatArea.innerHTML = "";
     if (!sess.messages.length) {
         renderEmptyState();
-        return;
+    } else {
+        sess.messages.forEach((m, i) => renderMessageCard(m, i));
     }
-    sess.messages.forEach((m, i) => renderMessageCard(m, i));
+    const stream = streamingSessions.get(sess.id);
+    if (stream) {
+        stream.ui = createStreamingCard();
+        if (stream.content || stream.reasoning) {
+            stream.ui.update({ content: stream.content, reasoning: stream.reasoning });
+        }
+    }
+    const notice = generationNotices.get(sess.id);
+    if (notice) appendSystemMessage(notice.text, notice.isError, notice.showRecovery);
     scrollChatToBottom();
 }
 
@@ -742,7 +770,19 @@ function buildApiMessages(sess) {
 
 const MAX_TURNS = 40;
 
-async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, renderToMainUI = true } = {}) {
+async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal } = {}) {
+    if (runningSessions.has(sess.id)) throw new Error("Chat is already running.");
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (generationNotices.delete(sess.id) && sess.id === state.activeSessionId) renderActiveSessionChat();
+    runningSessions.add(sess.id);
+    try {
+        return await runAgentLoopTurns(sess, userText, { depth, maxTurns, signal });
+    } finally {
+        runningSessions.delete(sess.id);
+    }
+}
+
+async function runAgentLoopTurns(sess, userText, { depth, maxTurns, signal }) {
     const userMsg = { role: "user", content: userText };
     sess.messages.push(userMsg);
     if (!sess.customTitle && sess.messages.length === 1) {
@@ -752,7 +792,7 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
     saveSessions();
     renderExplorerTree();
 
-    if (renderToMainUI && sess.id === state.activeSessionId) {
+    if (sess.id === state.activeSessionId) {
         renderMessageCard(userMsg, sess.messages.length - 1);
         scrollChatToBottom();
         updateContextMeter();
@@ -762,20 +802,28 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
     for (let turn = 0; turn < maxTurns; turn++) {
         const apiMessages = buildApiMessages(sess);
         log.chat.debug(`Agent turn ${turn + 1}/${maxTurns}`, { messages: apiMessages.length, lastRole: apiMessages[apiMessages.length - 1]?.role });
-        const streamUI = (renderToMainUI && sess.id === state.activeSessionId) ? createStreamingCard() : null;
+        const stream = { content: "", reasoning: "", ui: null };
+        streamingSessions.set(sess.id, stream);
+        if (sess.id === state.activeSessionId) stream.ui = createStreamingCard();
 
         let res;
         try {
             res = await callLlmStream(apiMessages, {
                 signal,
                 tools: getTools(),
-                onDelta: (d) => streamUI?.update(d)
+                onDelta: (d) => {
+                    stream.content += d.content || "";
+                    stream.reasoning += d.reasoning || "";
+                    stream.ui?.update(d);
+                }
             });
         } finally {
-            streamUI?.remove();
+            stream.ui?.remove();
+            if (streamingSessions.get(sess.id) === stream) streamingSessions.delete(sess.id);
         }
 
-        if (res.usage?.total_tokens && renderToMainUI && sess.id === state.activeSessionId) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        if (res.usage?.total_tokens && sess.id === state.activeSessionId) {
             updateContextMeter(res.usage.total_tokens);
         }
 
@@ -789,7 +837,7 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
         sess.updatedAt = Date.now();
         saveSessions();
 
-        if (renderToMainUI && sess.id === state.activeSessionId) {
+        if (sess.id === state.activeSessionId) {
             renderMessageCard(assistantMsg, sess.messages.length - 1);
             scrollChatToBottom();
             updateContextMeter();
@@ -799,6 +847,7 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
             for (const tc of res.toolCalls) {
                 if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
                 const resultText = await executeToolCall(tc, { depth, sessionId: sess.id, signal });
+                if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
                 const toolMsg = {
                     role: "tool",
                     tool_call_id: tc.id,
@@ -809,7 +858,7 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
                 sess.updatedAt = Date.now();
                 saveSessions();
 
-                if (renderToMainUI && sess.id === state.activeSessionId) {
+                if (sess.id === state.activeSessionId) {
                     renderMessageCard(toolMsg, sess.messages.length - 1);
                     scrollChatToBottom();
                     updateContextMeter();
@@ -822,8 +871,10 @@ async function runAgentLoop(sess, userText, { depth = 0, maxTurns = 10, signal, 
         }
         if (turn === maxTurns - 1) {
             log.chat.warn(`Agent loop hit maxTurns (${maxTurns}) while still calling tools`);
-            if (renderToMainUI && sess.id === state.activeSessionId) {
-                appendSystemMessage(`Stopped after ${maxTurns} turns (turn limit). Send a message to continue.`, true);
+            const notice = { text: `Stopped after ${maxTurns} turns (turn limit). Send a message to continue.`, isError: true };
+            generationNotices.set(sess.id, notice);
+            if (sess.id === state.activeSessionId) {
+                appendSystemMessage(notice.text, notice.isError);
             }
         }
     }
@@ -837,27 +888,39 @@ async function processUserMessage(text) {
     const sess = getActiveSession();
     const controller = new AbortController();
     state.activeController = controller;
-    setBusyState(true);
+    state.generationSessionId = sess.id;
+    generationNotices.delete(sess.id);
+    setBusyState();
+    renderActiveSessionChat();
+    renderExplorerTree();
 
     try {
         await runAgentLoop(sess, text, {
             depth: 0,
             maxTurns: MAX_TURNS,
-            signal: controller.signal,
-            renderToMainUI: true
+            signal: controller.signal
         });
     } catch (err) {
+        let notice;
         if (err?.name === "AbortError") {
-            appendSystemMessage("Generation aborted.");
+            notice = { text: "Generation aborted." };
         } else {
             const msg = err?.message || String(err);
             log.api.error("Request failed:", err);
             const isCtxOrParse = /500|parse|context|token|quote|json/i.test(msg);
-            appendSystemMessage(`Request failed: ${msg}`, true, isCtxOrParse);
+            notice = { text: `Request failed: ${msg}`, isError: true, showRecovery: isCtxOrParse };
+        }
+        if (state.sessions.includes(sess)) {
+            generationNotices.set(sess.id, notice);
+            if (sess.id === state.activeSessionId) {
+                appendSystemMessage(notice.text, notice.isError, notice.showRecovery);
+            }
         }
     } finally {
         state.activeController = null;
-        setBusyState(false);
+        state.generationSessionId = null;
+        setBusyState();
+        renderExplorerTree();
         if (!state.stageUpdatedInTurn) userInput.focus();
     }
 }
@@ -969,7 +1032,7 @@ function bindEvents() {
     });
 
     btnStop.addEventListener("click", () => {
-        if (state.activeController) state.activeController.abort();
+        if (state.activeController && state.generationSessionId === state.activeSessionId) state.activeController.abort();
     });
 
     userInput.addEventListener("keydown", (e) => {
@@ -1001,8 +1064,13 @@ function bindEvents() {
     syncChatFilterButtons();
 
     document.getElementById("btn-clear-chat").addEventListener("click", () => {
-        if (state.activeController) state.activeController.abort();
         const sess = getActiveSession();
+        if (runningSessions.has(sess.id) && sess.id !== state.generationSessionId) {
+            appendSystemMessage("Cannot clear a delegated chat while it is running.", true);
+            return;
+        }
+        if (state.activeController && state.generationSessionId === sess.id) state.activeController.abort();
+        generationNotices.delete(sess.id);
         sess.messages = [];
         sess.updatedAt = Date.now();
         state.lastExactTokens = null;

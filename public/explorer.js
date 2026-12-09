@@ -187,6 +187,12 @@ export function renderExplorerTree() {
             titleSpan.textContent = s.title || "Untitled";
             titleSpan.title = `${s.title} (${s.messages.length} msgs, ${formatShortTime(s.updatedAt)})`;
             lbl.appendChild(titleSpan);
+            if (s.id === state.generationSessionId) {
+                const badge = document.createElement("span");
+                badge.className = "badge";
+                badge.textContent = "running";
+                lbl.appendChild(badge);
+            }
 
             const acts = document.createElement("div");
             acts.className = "tree-actions";
