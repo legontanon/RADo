@@ -111,6 +111,11 @@ function bindEvents() {
     }
 }
 
+// The page has no scrollbars, but focus or scrollIntoView can still push the hidden viewport out of place; undo that.
+window.addEventListener("scroll", () => {
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+});
+
 async function init() {
     await loadServerFeatures();
     initTasksUI();

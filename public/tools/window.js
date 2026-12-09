@@ -3,7 +3,7 @@ import { LOG_LEVELS, log } from "../logger.js";
 import { generateId } from "../util.js";
 import { getApiBase } from "../api.js";
 import { getFileByName, writeTextFileToDB } from "../files_db.js";
-import { bringToFront } from "../window_drag.js";
+import { bringToFront, fitWindowToViewport } from "../window_drag.js";
 import { emit } from "../events.js";
 
 export const STAGE_LOG_FILE = "stage.log";
@@ -246,6 +246,7 @@ function applyStageViewportSize(width, height) {
         const outerH = Math.min(window.innerHeight - 24, Math.round(reqH + headerH + footerH + borderPad));
         ui.stageWindow.style.height = `${outerH}px`;
     }
+    fitWindowToViewport(ui.stageWindow);
     updateStageDimsDisplay();
 }
 
