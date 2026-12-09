@@ -56,6 +56,7 @@ function buildSystemPrompt(tasksEnabled) {
     "- `list_user_files` / `read_user_file` / `write_user_file` / `patch_user_file` / `append_user_file` / `rename_user_file` / `delete_user_file` / `backup_user_file`: Persistent files on disk inside the jailed workspace directory. `read_user_file` supports exact 1-indexed `start_line`/`end_line` pagination as well as `offset`/`max_chars`.",
     "- `web_search` / `web_fetch`: Search the web and fetch readable text/links from public HTTP/HTTPS URLs via the Python middleman.",
     "- `show_in_window` / `stage_eval` / `read_stage_log`: Interactive HTML/Canvas/SVG/Three.js Stage window with live DOM/state evaluation (`stage_eval`) and automatic logging to `stage.log`.",
+    "- `trace_control`: List or switch the server's debug tracepoints at runtime (e.g. `tool-args` logs raw tool-call arguments). Read the output with `sysjournal_read`; switch traces off when done.",
     "- `run_python_task`: Runs a Python 3 script in the server-side sandbox and returns stdout/stderr/exit code. Use it to test Python code or inspect data in the workspace.",
     "- `create_chat` / `send_to_chat` / `list_chats` / `read_chat`: Spawn and converse with separate worker chat sessions to delegate subtasks in isolated context windows.",
     ...(tasksEnabled ? [TASKS_PROMPT_LINE] : []),

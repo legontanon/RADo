@@ -17,6 +17,7 @@ import urllib.parse
 from tools import files as tool_files
 from tools import sysjournal as tool_sysjournal
 from tools import tasks as tool_tasks
+from tools import trace as tool_trace
 from tools import web as tool_web
 from tools.jail import JailError
 
@@ -298,6 +299,15 @@ def _run_python_task(args, ctx):
     return f"task {task_id} is still running. Check later with the Tasks panel (id: {task_id})."
 
 
+def _trace_control(args, ctx):
+    name = args.get("name")
+    if name is None:
+        res = _call(tool_trace, "GET", "/api/trace", ctx["config"])
+    else:
+        res = _call(tool_trace, "POST", "/api/trace", ctx["config"], body={"name": name, "enabled": args.get("enabled")})
+    return "\n".join(f"{t['name']}: {'on' if t['enabled'] else 'off'} - {t['description']}" for t in res["tracepoints"])
+
+
 HANDLERS = {
     "list_user_files": _list_user_files,
     "read_user_file": _read_user_file,
@@ -311,6 +321,7 @@ HANDLERS = {
     "web_search": _web_search,
     "web_fetch": _web_fetch,
     "sysjournal_read": _sysjournal_read,
+    "trace_control": _trace_control,
     "run_python_task": _run_python_task,
 }
 

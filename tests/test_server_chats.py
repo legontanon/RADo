@@ -237,6 +237,15 @@ class ServerChatTests(ServerCase):
         self.start_server()
         self.assertEqual([m["role"] for m in self.messages(sid)], ["user", "assistant", "tool", "assistant"])
 
+    def test_llm_can_switch_a_tracepoint_at_runtime(self):
+        sid = self.new_chat()
+        self.llama.script = [[("tool", "trace_control", json.dumps({"name": "tool-args", "enabled": True}))], ["done"]]
+        self.assertEqual(self.send(sid)[0], 202)
+        wait_for(self.finished(sid), what="run end")
+        self.assertIn("tool-args: on", self.messages(sid)[2]["content"])
+        points = {t["name"]: t["enabled"] for t in self.request("GET", "/api/trace")[1]["tracepoints"]}
+        self.assertEqual(points, {"tools": False, "tool-args": True})
+
     def test_chat_keeps_running_without_any_browser_and_a_late_reader_sees_the_stream(self):
         sid = self.new_chat()
         gate = threading.Event()

@@ -119,7 +119,7 @@ Schedules live in `<workspace>/schedules.json`:
 - `prompt`: the first user message of the run's chat.
 - `output`: workspace-relative path. Defaults to `scheduler/out/<name>.md`. Jailed like other workspace paths.
 - `enabled`: default `true`.
-- `use_tools`: default `false`. Gives the run the server-side tools: workspace files, web search and fetch, the journal, chat delegation, and `run_python_task` when the server runs with `--with-tasks`. Browser-only tools are never offered. A tool-enabled schedule can change workspace files, including `schedules.json`.
+- `use_tools`: default `false`. Gives the run the server-side tools: workspace files, web search and fetch, the journal, chat delegation, `trace_control` (list or switch debug tracepoints), and `run_python_task` when the server runs with `--with-tasks`. Browser-only tools are never offered. A tool-enabled schedule can change workspace files, including `schedules.json`.
 - `max_turns`: 1-50, default 6. The last turn is sent without tools, so the run ends in text.
 - `keep_chats`: 0-1000, default 10. After each run, the oldest chats of this schedule beyond this number are deleted. `0` keeps them all.
 
@@ -145,7 +145,7 @@ When `/dev/log` exists, RADo sends its logs to syslog, so journald keeps them. R
 
 ### Debug tracepoints
 
-Noisy debug logging lives in named tracepoints (`tools`, `tool-args`; see `tools/trace.py`). They are off by default. `--trace-tools` and `--trace-tool-args` only set the initial state; any tracepoint can be switched at runtime from the browser console with `dbg.trace()` (list), `dbg.trace('tool-args', true)` or `dbg.trace('*', false)`, or via `POST /api/trace`. The setting lasts until the server restarts.
+Noisy debug logging lives in named tracepoints (`tools`, `tool-args`; see `tools/trace.py`). They are off by default. `--trace-tools` and `--trace-tool-args` only set the initial state; any tracepoint can be switched at runtime from the browser console with `dbg.trace()` (list), `dbg.trace('tool-args', true)` or `dbg.trace('*', false)`, or via `POST /api/trace`. The setting lasts until the server restarts. The LLM can do the same with the `trace_control` tool and read the output with `sysjournal_read`.
 
 ### Running as a systemd user service
 
