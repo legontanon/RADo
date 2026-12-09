@@ -1,5 +1,7 @@
 // SSE streaming client for the OpenAI-style /v1/chat/completions endpoint.
-import { log, generateId, getSettings } from "./client_core.js";
+import { log } from "./logger.js";
+import { generateId } from "./util.js";
+import { getSettings } from "./settings.js";
 import { createThinkParser } from "./think_stream.js";
 
 export async function callLlmStream(messages, { signal, onDelta, tools }) {

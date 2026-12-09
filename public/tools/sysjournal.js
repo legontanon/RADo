@@ -1,5 +1,5 @@
 // Client tool: read the systemd user journal for a unit (default llama-server) via the Python middleman.
-import { apiJson } from "../client_core.js";
+import { apiJson } from "../api.js";
 
 export const schemas = [
     {

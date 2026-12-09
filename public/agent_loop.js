@@ -1,5 +1,7 @@
 // Agent loop: builds API messages, streams model turns, executes tool calls and records results.
-import { log, state, getSettings, deriveSessionTitle, saveSessions, getActiveSession } from "./client_core.js";
+import { log } from "./logger.js";
+import { getSettings } from "./settings.js";
+import { state, deriveSessionTitle, saveSessions, getActiveSession } from "./state.js";
 import { callLlmStream } from "./llm_stream.js";
 import { getTools, getSystemPrompt, getToolHandler } from "./tool_registry.js";
 import { renderExplorerTree } from "./explorer.js";

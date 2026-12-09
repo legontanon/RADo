@@ -87,7 +87,8 @@ async function setup() {
     const real = new Map([...sources].map(([path, source]) => [path, new vm.SourceTextModule(source, { context, identifier: path })]));
     const stubs = new Map();
     const available = {
-        "client_core.js": core,
+        ...Object.fromEntries(["storage", "logger", "util", "api", "settings", "files_db", "state", "window_drag"]
+            .map((name) => [`${name}.js`, core])),
         "markdown.js": { renderMarkdown: (s) => s, isMarkdownFileName: () => false },
         "tools/window.js": {}
     };

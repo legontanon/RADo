@@ -1,5 +1,7 @@
 // Session actions (create, switch, duplicate, delete, fork, compact, undo) and the context meter.
-import { state, generateId, getSettings, createEmptySessionObject, saveSessions, getActiveSession } from "./client_core.js";
+import { generateId } from "./util.js";
+import { getSettings } from "./settings.js";
+import { state, createEmptySessionObject, saveSessions, getActiveSession } from "./state.js";
 import { getSystemPrompt } from "./tool_registry.js";
 import { renderExplorerTree } from "./explorer.js";
 import { renderActiveSessionChat, appendSystemMessage } from "./chat_view.js";

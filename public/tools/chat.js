@@ -1,5 +1,5 @@
 // Autonomous client tool collection: inter-chat spawning and task delegation.
-import { state, createEmptySessionObject, saveSessions } from "../client_core.js";
+import { state, createEmptySessionObject, saveSessions } from "../state.js";
 import { emit } from "../events.js";
 
 export const MAX_DELEGATION_DEPTH = 3;

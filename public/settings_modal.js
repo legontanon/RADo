@@ -1,18 +1,10 @@
 // Settings modal (endpoint, model, limits, LLM memory, workspace file list) and file uploads.
-import {
-    formatBytes,
-    isHtmlFileName,
-    getApiBase,
-    apiUrl,
-    defaultEndpoint,
-    getSettings,
-    saveSettings,
-    getLlmMemory,
-    saveLlmMemory,
-    saveFileToDB,
-    deleteFileFromDB,
-    state
-} from "./client_core.js";
+import { getLlmMemory, saveLlmMemory } from "./storage.js";
+import { formatBytes, isHtmlFileName } from "./util.js";
+import { getApiBase, apiUrl } from "./api.js";
+import { defaultEndpoint, getSettings, saveSettings } from "./settings.js";
+import { saveFileToDB, deleteFileFromDB } from "./files_db.js";
+import { state } from "./state.js";
 import { openFilePeek } from "./file_peek.js";
 import { renderExplorerTree, syncAllFileViews, startNewEmptyFileFlow } from "./explorer.js";
 import { appendSystemMessage } from "./chat_view.js";

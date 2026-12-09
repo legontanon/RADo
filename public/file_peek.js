@@ -1,16 +1,8 @@
 // File Peek floating window: read-only/edit view of a workspace file (text, Markdown, image, binary).
 // App actions use initFilePeek callbacks; workspace changes use the event bus.
-import {
-    getFileByName,
-    writeTextFileToDB,
-    formatBytes,
-    formatShortTime,
-    isHtmlFileName,
-    isImageFile,
-    isTextFile,
-    bringToFront,
-    makeWindowDraggable
-} from "./client_core.js";
+import { formatBytes, formatShortTime, isHtmlFileName, isImageFile, isTextFile } from "./util.js";
+import { getFileByName, writeTextFileToDB } from "./files_db.js";
+import { bringToFront, makeWindowDraggable } from "./window_drag.js";
 import { renderMarkdown, isMarkdownFileName } from "./markdown.js";
 import { emit, on } from "./events.js";
 

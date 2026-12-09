@@ -1,17 +1,7 @@
 // Autonomous client tool collection: CSP-locked Blob Web Worker JS sandbox + workspace fs RPC.
-import {
-    generateId,
-    log,
-    getAllFiles,
-    getFileByName,
-    saveFileToDB,
-    writeTextFileToDB,
-    appendFileInDB,
-    patchFileInDB,
-    renameFileInDB,
-    deleteFileFromDB,
-    backupFileInDB
-} from "../client_core.js";
+import { log } from "../logger.js";
+import { generateId } from "../util.js";
+import { getAllFiles, getFileByName, saveFileToDB, writeTextFileToDB, appendFileInDB, patchFileInDB, renameFileInDB, deleteFileFromDB, backupFileInDB } from "../files_db.js";
 import { emit } from "../events.js";
 
 async function handleSandboxFsRpc(op, payload = {}) {

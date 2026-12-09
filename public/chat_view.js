@@ -1,6 +1,7 @@
 // Chat transcript rendering: message cards, the streaming card, system notices and chat filters.
 // Session-level actions (fork, duplicate, delete, compact, undo) come in through initChatView.
-import { KEYS, readJsonStorage, writeJsonStorage, getActiveSession, saveSessions } from "./client_core.js";
+import { KEYS, readJsonStorage, writeJsonStorage } from "./storage.js";
+import { getActiveSession, saveSessions } from "./state.js";
 import { renderMarkdown } from "./markdown.js";
 import { streamingSessions, generationNotices } from "./run_state.js";
 

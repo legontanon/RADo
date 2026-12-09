@@ -72,7 +72,8 @@ async function setup(initialSettings = {}) {
         saveSettings: (value) => { settings = value; }
     };
     const modules = {
-        "./client_core.js": core,
+        ...Object.fromEntries(["storage", "logger", "util", "api", "settings", "files_db", "state", "window_drag"]
+            .map((name) => [`./${name}.js`, core])),
         "./markdown.js": { renderMarkdown: (text) => text },
         "./llm_stream.js": {
             callLlmStream: (_messages, options) => new Promise((resolve, reject) => {

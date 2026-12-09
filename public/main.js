@@ -1,5 +1,7 @@
 // Entry point: wires the UI modules together and binds the remaining top-level controls.
-import { log, watchWorkspaceFiles, makeWindowDraggable } from "./client_core.js";
+import { log } from "./logger.js";
+import { watchWorkspaceFiles } from "./files_db.js";
+import { makeWindowDraggable } from "./window_drag.js";
 import { initTasksUI } from "./tasks_ui.js";
 import { getTools, loadServerFeatures } from "./tool_registry.js";
 import { initFilePeek, openFilePeek, getPeekElements, showLiveText } from "./file_peek.js";

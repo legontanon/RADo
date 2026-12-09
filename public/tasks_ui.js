@@ -1,5 +1,5 @@
 // Browser UI for server-side tasks (/api/tasks*). Only works when the server runs with --with-tasks.
-import { apiJson } from "./client_core.js";
+import { apiJson } from "./api.js";
 
 const POLL_MS = 1500;
 

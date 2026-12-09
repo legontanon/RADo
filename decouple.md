@@ -53,12 +53,14 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 
 ### 4. Split `public/client_core.js`
 
-- [ ] `storage.js` (localStorage helpers, settings, LLM memory)
-- [ ] `api.js` (`apiUrl`, `apiJson`, `getApiBase`)
-- [ ] `files_db.js` (IndexedDB and workspace file sync)
-- [ ] `window_drag.js` (`bringToFront`, `makeWindowDraggable`)
-- [ ] `state.js`
-- [ ] Keep temporary re-exports in `client_core.js` until all imports are migrated, then remove it.
+- [x] `storage.js` (localStorage keys and helpers, LLM memory)
+- [x] `logger.js` and `util.js` (not in the original plan; the logger needs `storage.js` and `settings.js` needs the logger, so it could not stay in `storage.js` without an import cycle)
+- [x] `api.js` (`apiUrl`, `apiJson`, `getApiBase`)
+- [x] `settings.js` (`getSettings`, `saveSettings`, `defaultEndpoint`)
+- [x] `files_db.js` (workspace file operations over the HTTP API; despite the name it no longer uses IndexedDB)
+- [x] `window_drag.js` (`bringToFront`, `makeWindowDraggable`; the z-index counter is private instead of `state.zCounter`)
+- [x] `state.js` (sessions and shared state)
+- [x] All imports migrated and `client_core.js` removed; the tests stub the new modules.
 
 ### 5. Server
 
@@ -82,3 +84,4 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 | 2026-12-08 | Step 2: file peek | Extracted `file_peek.js`; `main.js` 1783 -> 1609 lines. Explorer now queries peek via functions instead of reading its state. |
 | 2026-12-09 | Step 2 done | Extracted `chat_view.js`, `run_state.js`, `composer.js`, `sessions.js`, `agent_loop.js`, `settings_modal.js`; `main.js` 1259 -> ~150 lines (wiring and `init()` only). Landed as one commit because `main.js` could not be split piecemeal without breaking the chat tests. Smoke test and chat tests pass; not yet checked in a browser. Tool context bag is unchanged (step 3). |
 | 2026-12-09 | Step 3 | Added an awaitable event bus for file, chat, and stage notifications; retained explicit request/response delegation. Peek now indicates external file changes without discarding edits. Automated smoke and UI-module tests pass; browser check unavailable. |
+| 2026-12-09 | Step 4 | Split `client_core.js` into eight modules in one commit, then migrated every import and deleted it in a second. Smoke and UI-module tests pass; browser check unavailable. |

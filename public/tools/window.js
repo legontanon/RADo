@@ -1,13 +1,9 @@
 // Autonomous client tool collection: Stage window, in-Stage dbg logging (stage.log), and stage_eval.
-import {
-    LOG_LEVELS,
-    log,
-    generateId,
-    getApiBase,
-    getFileByName,
-    writeTextFileToDB,
-    bringToFront
-} from "../client_core.js";
+import { LOG_LEVELS, log } from "../logger.js";
+import { generateId } from "../util.js";
+import { getApiBase } from "../api.js";
+import { getFileByName, writeTextFileToDB } from "../files_db.js";
+import { bringToFront } from "../window_drag.js";
 import { emit } from "../events.js";
 
 export const STAGE_LOG_FILE = "stage.log";

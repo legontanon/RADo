@@ -1,5 +1,5 @@
 // Client tool: run a Python script in the server-side task sandbox and wait for its result.
-import { apiJson } from "../client_core.js";
+import { apiJson } from "../api.js";
 
 const POLL_MS = 1000;
 

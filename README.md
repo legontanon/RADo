@@ -133,7 +133,7 @@ tools/web.py       web fetch and search API
 tools/tasks.py     task endpoints (/api/tasks/*)
 tools/task_runner.py  sandboxed child-process runner for tasks
 tools/scheduler.py cron scheduler for LLM prompts (/api/schedules/*)
-public/            browser UI (index.html, main.js wiring, client_core.js, UI modules, styles.css)
+public/            browser UI (index.html, main.js wiring, api/storage/state client modules, UI modules, styles.css)
 public/tools/      client-side LLM tool modules
 ```
 

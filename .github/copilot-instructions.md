@@ -7,7 +7,7 @@ RADo is a small, zero-dependency Python HTTP server ("KISS agent helper API") th
 - `rado.py` — entrypoint and HTTP handler (`MiddlemanHandler`). Holds `CONFIG`, `TOOL_MODULES`, CLI args, the llama reverse proxy, and static file serving.
 - `tools/files.py` — jailed workspace file API (`/api/files/*`).
 - `tools/web.py` — SSRF-hardened web fetch and DuckDuckGo search (`/api/web/*`).
-- `public/` — browser UI: `index.html`, `styles.css`, `main.js`, `client_core.js` (API helpers, localStorage memory), and `public/tools/*.js` (client-side LLM tool schemas and handlers for chat, files, memory, sandbox, web, window).
+- `public/` — browser UI: `index.html`, `styles.css`, `main.js`, `api.js` (`apiUrl`, `apiJson`), `storage.js` (localStorage, LLM memory), and the other focused client modules (`settings.js`, `files_db.js`, `state.js`, `logger.js`, `util.js`, `window_drag.js`), and `public/tools/*.js` (client-side LLM tool schemas and handlers for chat, files, memory, sandbox, web, window).
 - `README.md` — minimal project description.
 
 Import convention: `rado.py` imports tool modules as `from tools import files as tool_files` (`tools/` is a namespace package with no `__init__.py`). Do not reintroduce `proxy_tools_*` names.
@@ -25,7 +25,7 @@ Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--llama-url`, `--worksp
 - **Standard library only.** Do not add pip dependencies or a package manifest. Use `http.server`, `http.client`, `urllib`, `pathlib`, and so on.
 - **Keep the workspace jail.** All client-supplied file paths go through `resolve_jailed_path` in `tools/files.py`. It rejects absolute paths, drive letters, `..`, NUL bytes, and symlinks that escape the workspace by raising `JailError` (mapped to HTTP 403).
 - **Keep web SSRF protection.** Every outbound URL, including each redirect hop and the final URL, must pass `check_public_url`. Only the explicit `allow_private` flag may bypass it.
-- **Keep the CSRF guard.** Every `POST /api/*` must carry `X-RADo-Client: 1`, or `do_POST` returns 403. Client calls get it from `apiJson` in `public/client_core.js`.
+- **Keep the CSRF guard.** Every `POST /api/*` must carry `X-RADo-Client: 1`, or `do_POST` returns 403. Client calls get it from `apiJson` in `public/api.js`.
 - **Keep static-serving rules.** Never serve `.py` files, dotfiles, or paths outside `static_dir`.
 - **Keep the CORS policy.** `send_cors_headers` allows only localhost, 127.0.0.1, and ::1 origins, and rejects `Origin: null`. Static assets use `allow_any=True`. Do not widen this without a clear reason.
 - **Size limits:** uploads 50 MB (`max_upload_bytes`), web bodies 2 MB (`max_web_bytes`), web timeout 15 s, file reads capped at 100000 chars.
@@ -50,7 +50,7 @@ Current endpoints:
 ## Client-side changes
 
 - Each `public/tools/*.js` module exports `schemas` (OpenAI function-calling JSON) and handlers. Register new client tools the same way the existing modules do.
-- Call `/api/*` through `apiUrl` and `apiJson` in `public/client_core.js` rather than raw `fetch`.
+- Call `/api/*` through `apiUrl` and `apiJson` in `public/api.js` rather than raw `fetch`.
 - LLM memory lives in localStorage via `getLlmMemory` and `saveLlmMemory`.
 - Keep the client free of build tooling. Plain ES modules are used.
 

@@ -1,16 +1,6 @@
 // Autonomous client tool collection: jailed workspace file operations via middleman.py.
-import {
-    formatBytes,
-    getAllFiles,
-    readFileSliceFromDB,
-    writeTextFileToDB,
-    patchFileInDB,
-    sedFileInDB,
-    appendFileInDB,
-    renameFileInDB,
-    deleteFileFromDB,
-    backupFileInDB
-} from "../client_core.js";
+import { formatBytes } from "../util.js";
+import { getAllFiles, readFileSliceFromDB, writeTextFileToDB, patchFileInDB, sedFileInDB, appendFileInDB, renameFileInDB, deleteFileFromDB, backupFileInDB } from "../files_db.js";
 import { emit } from "../events.js";
 
 export const schemas = [

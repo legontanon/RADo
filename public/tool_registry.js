@@ -1,5 +1,6 @@
 // Tool registry: which client tool modules are active, their schemas/handlers, and the system prompt.
-import { log, apiJson } from "./client_core.js";
+import { log } from "./logger.js";
+import { apiJson } from "./api.js";
 
 import * as memoryTools from "./tools/memory.js";
 import * as fileTools from "./tools/files.js";

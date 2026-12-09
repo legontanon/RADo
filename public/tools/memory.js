@@ -1,5 +1,5 @@
 // Autonomous client tool collection: persistent JSON memory in localStorage.
-import { getLlmMemory, saveLlmMemory } from "../client_core.js";
+import { getLlmMemory, saveLlmMemory } from "../storage.js";
 
 export const schemas = [
     {

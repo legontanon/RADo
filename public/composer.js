@@ -1,5 +1,5 @@
 // Prompt box and send/stop buttons.
-import { state } from "./client_core.js";
+import { state } from "./state.js";
 
 const userInput = document.getElementById("user-input");
 const btnSend = document.getElementById("btn-send");

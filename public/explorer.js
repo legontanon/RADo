@@ -1,22 +1,11 @@
 // Right-hand workspace explorer: chats, files and windows tree, plus the file-list sync that feeds it.
 // App-level actions (chat management, errors, uploads, settings) come in through initExplorer hooks.
-import {
-    KEYS,
-    log,
-    state,
-    readJsonStorage,
-    writeJsonStorage,
-    formatBytes,
-    formatShortTime,
-    isHtmlFileName,
-    getApiBase,
-    getAllFiles,
-    getAllDirectories,
-    createDirectoryInDB,
-    writeTextFileToDB,
-    renameFileInDB,
-    deleteFileFromDB
-} from "./client_core.js";
+import { KEYS, readJsonStorage, writeJsonStorage } from "./storage.js";
+import { log } from "./logger.js";
+import { formatBytes, formatShortTime, isHtmlFileName } from "./util.js";
+import { getApiBase } from "./api.js";
+import { getAllFiles, getAllDirectories, createDirectoryInDB, writeTextFileToDB, renameFileInDB, deleteFileFromDB } from "./files_db.js";
+import { state } from "./state.js";
 import { openFilePeek, closeFilePeek, getPeekFileName, isPeekOpen, bringPeekToFront, renamePeekFile } from "./file_peek.js";
 import { on } from "./events.js";
 import * as stageTools from "./tools/window.js";
