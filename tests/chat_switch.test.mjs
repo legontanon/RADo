@@ -290,9 +290,16 @@ test("settings retain the default for existing users and persist a new loop limi
     const context = vm.createContext({
         localStorage, window: {}, location: { protocol: "http:", origin: "http://localhost" }, console
     });
-    const source = await readFile(new URL("../public/client_core.js", import.meta.url), "utf8");
-    const core = new vm.SourceTextModule(source, { context });
-    await core.link(() => {});
+    const modules = new Map();
+    const load = async (name) => {
+        if (!modules.has(name)) {
+            const source = await readFile(new URL(`../public/${name}`, import.meta.url), "utf8");
+            modules.set(name, new vm.SourceTextModule(source, { context, identifier: name }));
+        }
+        return modules.get(name);
+    };
+    const core = await load("settings.js");
+    await core.link((specifier) => load(specifier.slice(2)));
     await core.evaluate();
     assert.equal(core.namespace.getSettings().maxTurns, 40);
     core.namespace.saveSettings({ ...core.namespace.getSettings(), maxTurns: 75 });

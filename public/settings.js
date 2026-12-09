@@ -1,0 +1,34 @@
+// settings.js
+// Persisted chat endpoint, model, and loop settings.
+
+import { KEYS, readJsonStorage, writeJsonStorage } from "./storage.js";
+import { log } from "./logger.js";
+import { apiUrl } from "./api.js";
+
+export function defaultEndpoint() {
+    return apiUrl("/v1/chat/completions");
+}
+
+export function getSettings() {
+    const saved = readJsonStorage(KEYS.settings, {});
+    let endpoint = saved.endpoint || defaultEndpoint();
+    if (endpoint.startsWith("/") && location.protocol !== "http:" && location.protocol !== "https:") {
+        endpoint = apiUrl(endpoint);
+    }
+    const maxTurns = Number(saved.maxTurns);
+    if (saved.maxTurns !== undefined && (!Number.isSafeInteger(maxTurns) || maxTurns < 1)) {
+        log.storage.warn("Invalid saved chat loop limit; using the default of 40.");
+    }
+    return {
+        endpoint,
+        model: saved.model || "local-rado",
+        maxTurns: Number.isSafeInteger(maxTurns) && maxTurns >= 1 ? maxTurns : 40,
+        ctxLimit: Number.isFinite(Number(saved.ctxLimit)) && Number(saved.ctxLimit) >= 1024
+            ? Number(saved.ctxLimit)
+            : 32768
+    };
+}
+
+export function saveSettings(s) {
+    writeJsonStorage(KEYS.settings, s);
+}
