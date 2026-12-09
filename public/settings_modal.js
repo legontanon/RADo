@@ -36,6 +36,12 @@ export function refreshSettingsFilesIfOpen() {
 }
 
 function renderSettingsModalFiles() {
+    const keepTop = modalFileList.scrollTop;
+    renderSettingsModalFileRows();
+    modalFileList.scrollTop = keepTop;
+}
+
+function renderSettingsModalFileRows() {
     modalFileList.innerHTML = "";
     if (state.middlemanOffline) {
         modalFileList.innerHTML = `<div class="offline-banner">Middleman offline at <code>${getApiBase()}</code></div>`;

@@ -126,7 +126,6 @@ async function runAgentLoopTurns(sess, userText, { depth, maxTurns, signal }) {
 
         if (sess.id === state.activeSessionId) {
             renderMessageCard(assistantMsg, sess.messages.length - 1);
-            scrollChatToBottom();
             updateContextMeter();
         }
 
@@ -147,7 +146,6 @@ async function runAgentLoopTurns(sess, userText, { depth, maxTurns, signal }) {
 
                 if (sess.id === state.activeSessionId) {
                     renderMessageCard(toolMsg, sess.messages.length - 1);
-                    scrollChatToBottom();
                     updateContextMeter();
                 }
             }

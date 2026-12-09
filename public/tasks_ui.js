@@ -43,7 +43,9 @@ async function showResult(id) {
     selectedId = id;
     try {
         const r = await apiJson(`/api/tasks/result?id=${encodeURIComponent(id)}`);
+        const keepTop = resultEl.scrollTop;
         resultEl.textContent = formatResult(r);
+        resultEl.scrollTop = keepTop;
         if (r.status === "running") {
             pollTimer = setTimeout(() => showResult(id), POLL_MS);
         } else {
@@ -57,6 +59,7 @@ async function showResult(id) {
 async function loadList() {
     const data = await apiJson("/api/tasks");
     const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+    const keepTop = listEl.scrollTop;
     listEl.replaceChildren();
     if (!tasks.length) {
         listEl.textContent = "No tasks yet.";
@@ -76,6 +79,7 @@ async function loadList() {
         row.append(label, status, open);
         listEl.append(row);
     }
+    listEl.scrollTop = keepTop;
 }
 
 async function runTask() {

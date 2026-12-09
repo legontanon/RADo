@@ -75,8 +75,9 @@ export function appendSystemMessage(text, isError = false, showRecovery = false)
         card.appendChild(bar);
     }
 
+    const follow = isNearBottom(chatArea);
     chatArea.appendChild(card);
-    scrollChatToBottom();
+    if (follow) scrollChatToBottom();
 }
 
 function createMessageActionButtons(msgIndex) {
@@ -236,8 +237,15 @@ export function renderMessageCard(msg, msgIndex) {
     return card;
 }
 
+let lastRenderedSessionId = null;
+
 export function renderActiveSessionChat() {
     const sess = getActiveSession();
+    // Re-rendering the same chat keeps the reader's position; switching chats goes to the bottom.
+    const sameSession = lastRenderedSessionId === sess.id;
+    const keepTop = chatArea.scrollTop;
+    const follow = !sameSession || isNearBottom(chatArea);
+    lastRenderedSessionId = sess.id;
     for (const stream of streamingSessions.values()) stream.ui = null;
     chatArea.innerHTML = "";
     if (!sess.messages.length) {
@@ -254,7 +262,8 @@ export function renderActiveSessionChat() {
     }
     const notice = generationNotices.get(sess.id);
     if (notice) appendSystemMessage(notice.text, notice.isError, notice.showRecovery);
-    scrollChatToBottom();
+    if (follow) scrollChatToBottom();
+    else chatArea.scrollTop = keepTop;
 }
 
 function buildReasoningBox(statusText) {

@@ -119,6 +119,12 @@ function isDotPath(path) {
 }
 
 export function renderExplorerTree() {
+    const keepTop = explorerBody.scrollTop;
+    renderExplorerTreeContents();
+    explorerBody.scrollTop = keepTop;
+}
+
+function renderExplorerTreeContents() {
     explorerBody.innerHTML = "";
 
     // --- CHATS BRANCH ---

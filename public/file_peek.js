@@ -47,8 +47,10 @@ export function renamePeekFile(from, to) {
 // Live-updates the view for append-only files (stage.log) unless the user is editing.
 export function showLiveText(fileName, text) {
     if (peekState.fileName !== fileName || !isPeekOpen() || peekState.editing) return;
+    const follow = peekBody.scrollHeight - peekBody.scrollTop - peekBody.clientHeight < 24;
+    const keepTop = peekBody.scrollTop;
     peekPre.textContent = text;
-    peekBody.scrollTop = peekBody.scrollHeight;
+    peekBody.scrollTop = follow ? peekBody.scrollHeight : keepTop;
 }
 
 function clearPeekObjectUrl() {
@@ -66,6 +68,8 @@ export async function openFilePeek(name, { edit = false } = {}) {
             return;
         }
         clearPeekObjectUrl();
+        // Refreshing the same file (e.g. after a workspace sync) keeps the reader's scroll position.
+        const keepTop = peekState.fileName === rec.name && isPeekOpen() ? peekBody.scrollTop : 0;
         peekState.fileName = rec.name;
         peekState.editing = false;
         peekState.isText = isTextFile(rec) || rec.size === 0 || edit;
@@ -114,6 +118,7 @@ export async function openFilePeek(name, { edit = false } = {}) {
 
         peekWindow.classList.remove("hidden");
         bringToFront(peekWindow);
+        peekBody.scrollTop = keepTop;
         if (peekState.editing) setTimeout(() => peekEditor.focus(), 20);
         hooks.onChange();
     } catch (err) {
