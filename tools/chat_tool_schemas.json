@@ -382,7 +382,7 @@
           },
           "grep": {
             "type": "string",
-            "description": "Optional regex (Python syntax); only lines matching it are returned (max 200 chars), e.g. 'CUDA|OOM|failed'."
+            "description": "Optional regex (Python syntax, pattern at most 200 chars); only lines matching it are returned, e.g. 'CUDA|OOM|failed'."
           },
           "ignore_case": {
             "type": "boolean",
