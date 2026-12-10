@@ -9,11 +9,11 @@
 - [ ] named tasks (it's horribly dysfunctional as it is)
 - [ ] named subchats
 
-# more bloat:
 ## tools
 - [ ] git tool: read only by default (clone, pull, bisect, grep, diff, status ), --full-git (all the rest)
 ## other 
 - [ ] "octoRADo", use multiple API hosts.
+
 
 ## testing campaign follow-ups
 - [x] `read_user_file`: small `max_chars` values are honoured (the floor of 100 is gone), and an empty line range gets a clear header instead of "lines 100-10".
