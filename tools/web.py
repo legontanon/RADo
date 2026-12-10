@@ -13,6 +13,10 @@ from html.parser import HTMLParser
 USER_AGENT = "RADo/0.2 (+local-rad)"
 
 
+class SearchBlocked(RuntimeError):
+    """The search backend answered with an anti-bot challenge instead of a results page."""
+
+
 def check_public_url(url: str, *, allow_private: bool = False) -> urllib.parse.ParseResult:
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ("http", "https"):
@@ -250,12 +254,20 @@ def web_search(query: str, *, max_results: int = 8, config: dict) -> dict:
         },
     )
     with urllib.request.urlopen(req, timeout=config["web_timeout"]) as resp:
+        status = resp.status
         html_body = resp.read(config["max_web_bytes"]).decode("utf-8", errors="replace")
 
     parser = DDGSearchParser(max_results=max_results)
     parser.feed(html_body)
     if parser._cur and len(parser.results) < max_results:
         parser.results.append(parser._cur)
+
+    # DuckDuckGo serves its challenge page with HTTP 202; without this it would read as an empty result set.
+    if not parser.results and (status == 202 or "anomaly-modal" in html_body):
+        raise SearchBlocked(
+            f"DuckDuckGo answered with an anti-bot challenge (HTTP {status}) instead of results. "
+            "This is not an empty result set, and retrying right away will not help."
+        )
 
     return {"query": q, "results": parser.results}
 
@@ -284,6 +296,8 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         try:
             res = web_search(query, max_results=body.get("max_results", 8), config=config)
             handler.send_json(200, res)
+        except SearchBlocked as exc:
+            handler.send_json(502, {"error": str(exc)})
         except urllib.error.URLError as exc:
             handler.send_json(502, {"error": f"Search network error: {exc.reason}"})
         return True

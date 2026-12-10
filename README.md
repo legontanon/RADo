@@ -58,7 +58,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | GET | `/api/tasks` | List task ids, newest first, with `status` (`running` or `finished`). |
 | GET | `/api/tasks/result` | Poll a task. Query: `id`. Returns `{status: "running"}` until finished, then `{status: "finished", ok, exit_code, timed_out, error, duration_ms, stdout, stderr, ...}`. `404` for unknown ids. |
 | POST | `/api/web/fetch` | Fetch a public URL as text. Body: `{url, max_chars, raw}`. Requires `X-RADo-Client: 1`. |
-| POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. Requires `X-RADo-Client: 1`. |
+| POST | `/api/web/search` | DuckDuckGo search. Body: `{query, max_results}`. Requires `X-RADo-Client: 1`. `502` when DuckDuckGo answers with an anti-bot challenge instead of results. |
 | GET | `/api/schedules` | List schedules from `schedules.json` with `next_run`, `last_run`, per-entry `error`, and `queued` count. |
 | GET | `/api/schedules/runs` | Recent run records, newest last. Query: `limit` (default 50). |
 | POST | `/api/schedules/run-now` | Queue a schedule to run now, including a disabled one (manual runs are authorized). Body: `{name}`. Returns `202`. Invalid schedules are rejected. Requires `X-RADo-Client: 1`. |

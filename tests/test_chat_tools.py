@@ -7,8 +7,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools import chat_tools
+from tools import web as tool_web
 
 
 def run_tool(name: str, args: dict, config: dict) -> str:
@@ -39,6 +41,39 @@ class ReadUserFileTests(unittest.TestCase):
                          "[ten.txt empty: start_line 100 is beyond line 10 (file has 10 lines, 40 chars)]\n")
         self.assertEqual(self.read(start_line=5, end_line=3),
                          "[ten.txt empty: start_line 5 is beyond line 3 (file has 10 lines, 40 chars)]\n")
+
+
+class _FakeResponse:
+    def __init__(self, status: int, body: str):
+        self.status = status
+        self._body = body.encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, n: int = -1) -> bytes:
+        return self._body
+
+
+class WebSearchTests(unittest.TestCase):
+    CONFIG = {"web_timeout": 1, "max_web_bytes": 100000}
+
+    def search(self, status: int, body: str) -> str:
+        with mock.patch.object(tool_web.urllib.request, "urlopen", return_value=_FakeResponse(status, body)):
+            return run_tool("web_search", {"query": "llama.cpp"}, self.CONFIG)
+
+    def test_anti_bot_challenge_is_an_error_not_an_empty_result(self):
+        challenge = '<html><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div></html>'
+        for status in (202, 200):
+            with self.subTest(status=status), self.assertRaisesRegex(chat_tools.ToolError, "anti-bot challenge"):
+                self.search(status, challenge)
+
+    def test_genuinely_empty_result_page_still_reports_no_results(self):
+        self.assertEqual(self.search(200, '<html><div class="no-results">No results.</div></html>'),
+                         'No results found for "llama.cpp".')
 
 
 if __name__ == "__main__":
