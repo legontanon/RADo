@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="600" height="400">
+  
+  <rect width="600" height="400" fill="#181818" />
+
+  
+  <g fill="none" stroke="#E01E24" stroke-width="18" stroke-linejoin="miter" stroke-miterlimit="10" stroke-linecap="butt">
+    
+    <path d="M 105 280 L 105 133 L 171 174 L 105 213" />
+    <line x1="121" y1="204" x2="190" y2="276" />
+
+    
+    <polyline points="187,228 247,137 297,278" />
+    <line x1="201" y1="207" x2="284" y2="241" />
+
+    
+    <polygon points="327,136 401,198 327,260" />
+  </g>
+
+  
+  <circle cx="470" cy="198" r="25" fill="none" stroke="#F4F4F4" stroke-width="16" />
+</svg>
