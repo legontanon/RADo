@@ -15,6 +15,7 @@ import {
     deleteSession,
     renameSession,
     exportSessionJson,
+    importLlamaChats,
     clearActiveSession,
     compactActiveSession,
     undoLastUserTurn,
@@ -23,6 +24,7 @@ import {
     deleteMessageAt,
     updateContextMeter
 } from "./sessions.js";
+import { exportSessionLlama } from "./llama_export.js";
 import { processUserMessage, stopActiveGeneration } from "./agent_loop.js";
 import { initChatSync } from "./chat_sync.js";
 import { initSettingsModal, openSettingsModal, isSettingsOpen, requestUpload, refreshSettingsFilesIfOpen } from "./settings_modal.js";
@@ -136,6 +138,8 @@ async function init() {
             switchTo: switchToSession,
             duplicate: duplicateSession,
             exportJson: exportSessionJson,
+            exportLlama: exportSessionLlama,
+            importLlama: importLlamaChats,
             rename: renameSession,
             remove: deleteSession
         },

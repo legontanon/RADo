@@ -24,7 +24,7 @@ let cachedDirectories = [];
 
 const noop = () => {};
 let hooks = {
-    chats: { create: noop, switchTo: noop, duplicate: noop, exportJson: noop, rename: noop, remove: noop },
+    chats: { create: noop, switchTo: noop, duplicate: noop, exportJson: noop, exportLlama: noop, importLlama: noop, rename: noop, remove: noop },
     onError: noop,
     onUploadRequest: noop,
     insertIntoPrompt: noop,
@@ -139,7 +139,16 @@ function renderExplorerTreeContents() {
     btnAddChat.textContent = "+";
     btnAddChat.title = "New Chat";
     btnAddChat.onclick = (e) => { e.stopPropagation(); hooks.chats.create(); };
-    chatsHead.appendChild(btnAddChat);
+    const btnImportChat = document.createElement("button");
+    btnImportChat.className = "tiny";
+    btnImportChat.textContent = "⇡";
+    btnImportChat.title = "Import chats from a llama.cpp web UI export";
+    btnImportChat.onclick = (e) => { e.stopPropagation(); hooks.chats.importLlama(); };
+    const headActs = document.createElement("span");
+    headActs.style.display = "flex";
+    headActs.style.gap = "4px";
+    headActs.append(btnImportChat, btnAddChat);
+    chatsHead.appendChild(headActs);
     chatsHead.onclick = () => toggleCollapse("root:chats");
     chatsSec.appendChild(chatsHead);
 
@@ -216,12 +225,18 @@ function renderExplorerTreeContents() {
             bExp.title = "Export JSON";
             bExp.onclick = (e) => { e.stopPropagation(); hooks.chats.exportJson(s); };
 
+            const bLlama = document.createElement("button");
+            bLlama.className = "tiny";
+            bLlama.textContent = "🦙";
+            bLlama.title = "Export in llama.cpp web UI format";
+            bLlama.onclick = (e) => { e.stopPropagation(); hooks.chats.exportLlama(s); };
+
             const bDel = document.createElement("button");
             bDel.className = "tiny danger";
             bDel.textContent = "×";
             bDel.onclick = (e) => { e.stopPropagation(); hooks.chats.remove(s.id); };
 
-            acts.append(bRen, bDup, bExp, bDel);
+            acts.append(bRen, bDup, bExp, bLlama, bDel);
             row.append(lbl, acts);
             row.onclick = () => hooks.chats.switchTo(s.id);
             body.appendChild(row);
@@ -563,7 +578,7 @@ export async function syncAllFileViews() {
 /**
  * Restores the open/closed preference and wires the explorer's own header buttons.
  * @param {object} h
- * @param {{create, switchTo, duplicate, exportJson, rename, remove}} h.chats  chat session actions
+ * @param {{create, switchTo, duplicate, exportJson, exportLlama, importLlama, rename, remove}} h.chats  chat session actions
  * @param {(msg: string) => void} h.onError          show an error to the user
  * @param {() => void} h.onUploadRequest             open the file picker
  * @param {(text: string) => void} h.insertIntoPrompt  append text to the chat prompt

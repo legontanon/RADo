@@ -6,6 +6,7 @@ import { getSystemPrompt } from "./tool_registry.js";
 import { renderExplorerTree } from "./explorer.js";
 import { renderActiveSessionChat, appendSystemMessage } from "./chat_view.js";
 import { setBusyState, focusPrompt, restorePromptIfEmpty } from "./composer.js";
+import { fromLlamaExport, pickAndReadJson } from "./llama_export.js";
 import { runningSessions, generationNotices } from "./run_state.js";
 
 const ctxMeter = document.getElementById("ctx-meter");
@@ -111,6 +112,24 @@ export function exportSessionJson(sess) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function importLlamaChats() {
+    try {
+        const data = await pickAndReadJson();
+        if (!data) return;
+        const imported = fromLlamaExport(data);
+        state.sessions.unshift(...imported);
+        state.activeSessionId = imported[0].id;
+        state.lastExactTokens = null;
+        saveSessions();
+        renderExplorerTree();
+        renderActiveSessionChat();
+        updateContextMeter();
+        appendSystemMessage(`Imported ${imported.length} chat${imported.length === 1 ? "" : "s"} from a llama.cpp export.`);
+    } catch (err) {
+        appendSystemMessage(`Import failed: ${err.message}`, true);
+    }
 }
 
 function estimateSessionTokens(sess) {
