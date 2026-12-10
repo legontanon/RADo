@@ -7,6 +7,7 @@ import {
     state, createEmptySessionObject, setSessionsPersistHook, getStoredLocalSessions, clearStoredLocalSessions
 } from "./state.js";
 import { streamingSessions, runningSessions, generationNotices } from "./run_state.js";
+import { updateWakeLock } from "./wake_lock.js";
 import { renderActiveSessionChat, renderMessageCard, createStreamingCard, appendSystemMessage } from "./chat_view.js";
 import { renderExplorerTree } from "./explorer.js";
 import { updateContextMeter } from "./sessions.js";
@@ -81,6 +82,7 @@ function applySnapshot(snap) {
     streamingSessions.clear();
     generationNotices.clear();
     for (const id of snap.running) runningSessions.add(id);
+    updateWakeLock();
     for (const [id, partial] of Object.entries(snap.partials || {})) {
         streamingSessions.set(id, { content: partial.content || "", reasoning: partial.reasoning || "", ui: null });
     }
@@ -152,6 +154,7 @@ async function handleEvent(ev) {
     switch (ev.type) {
         case "run_started":
             runningSessions.add(id);
+            updateWakeLock();
             if (generationNotices.delete(id) && id === activeId()) renderActiveSessionChat();
             renderExplorerTree();
             setBusyState();
@@ -199,6 +202,7 @@ async function handleEvent(ev) {
 
         case "run_finished":
             runningSessions.delete(id);
+            updateWakeLock();
             dropStream(id);
             if (findSession(id)) await refetch(id);
             renderExplorerTree();
@@ -216,6 +220,7 @@ async function handleEvent(ev) {
             if (!findSession(id)) break;
             dropStream(id);
             runningSessions.delete(id);
+            updateWakeLock();
             generationNotices.delete(id);
             state.sessions = state.sessions.filter((s) => s.id !== id);
             synced.delete(id);
