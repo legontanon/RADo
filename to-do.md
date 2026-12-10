@@ -11,6 +11,6 @@
 
 # more bloat:
 ## tools
-- [ ] git tool: read only by default (clone, pull, bisect, grep, diff, status ), --full-git (the rest)
+- [ ] git tool: read only by default (clone, pull, bisect, grep, diff, status ), --full-git (all the rest)
 ## other 
 - [ ] "octoRADo", use multiple API hosts.
