@@ -217,7 +217,7 @@ def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
         qs = urllib.parse.parse_qs(query_str)
         name = (qs.get("name") or [""])[0]
         offset = max(0, int((qs.get("offset") or ["0"])[0] or "0"))
-        max_chars = max(100, min(100000, int((qs.get("max_chars") or ["24000"])[0] or "24000")))
+        max_chars = max(1, min(100000, int((qs.get("max_chars") or ["24000"])[0] or "24000")))
         start_line_raw = (qs.get("start_line") or [""])[0]
         end_line_raw = (qs.get("end_line") or [""])[0]
 

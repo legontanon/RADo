@@ -137,12 +137,15 @@ def _read_user_file(args, ctx):
         except (TypeError, ValueError):
             offset = 0
         try:
-            max_chars = max(100, int(args.get("max_chars") or 24000))
+            max_chars = max(1, int(args.get("max_chars") or 24000))
         except (TypeError, ValueError):
             max_chars = 24000
         params.update(offset=offset, max_chars=max_chars)
     data = _call(tool_files, "GET", "/api/files/read", ctx["config"], query=urllib.parse.urlencode(params))
-    if data.get("mode") == "lines":
+    if data.get("mode") == "lines" and data["start_line"] > data["end_line"]:
+        meta = (f"[{data['name']} empty: start_line {data['start_line']} is beyond line {data['end_line']} "
+                f"(file has {data['total_lines']} lines, {data['total_chars']} chars)]")
+    elif data.get("mode") == "lines":
         nxt = f"; next_line={data['next_line']}" if data.get("next_line") else ""
         meta = f"[{data['name']} lines {data['start_line']}-{data['end_line']} of {data['total_lines']} ({data['total_chars']} chars){nxt}]"
     else:
