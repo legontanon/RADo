@@ -18,6 +18,7 @@ class Element {
             }
         };
         this.value = "";
+        this.listeners = new Map();
     }
     set innerHTML(value) { this.children = []; this.html = value; }
     get innerHTML() { return this.html || ""; }
@@ -32,7 +33,14 @@ class Element {
     }
     querySelector() { return null; }
     focus() { this.focusCount = (this.focusCount || 0) + 1; }
-    addEventListener() {}
+    addEventListener(type, handler) {
+        const listeners = this.listeners.get(type) || [];
+        listeners.push(handler);
+        this.listeners.set(type, listeners);
+    }
+    dispatch(type, event = {}) {
+        for (const handler of this.listeners.get(type) || []) handler(event);
+    }
 }
 
 async function setup(initialSettings = {}) {
@@ -53,7 +61,7 @@ async function setup(initialSettings = {}) {
     };
     let nextId = 0;
     let saved;
-    let settings = { endpoint: "/v1/chat/completions", model: "test", ctxLimit: 32768, maxTurns: 40, ...initialSettings };
+    let settings = { endpoint: "/v1/chat/completions", model: "test", ctxLimit: 32768, maxTurns: 40, maxToolOutput: 16000, sampling: {}, ...initialSettings };
     const requests = [];
     const handlers = new Map();
     const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -69,7 +77,8 @@ async function setup(initialSettings = {}) {
         saveSessions: () => { saved = JSON.parse(JSON.stringify(state.sessions)); },
         getActiveSession: () => state.sessions.find((session) => session.id === state.activeSessionId),
         getSettings: () => settings,
-        saveSettings: (value) => { settings = value; }
+        saveSettings: (value) => { settings = value; },
+        SAMPLER_FIELDS: ["temperature", "presence_penalty", "repeat_penalty", "dry_allowed_length"]
     };
     const modules = {
         ...Object.fromEntries(["storage", "logger", "util", "api", "settings", "files_db", "state", "window_drag"]
@@ -93,7 +102,7 @@ async function setup(initialSettings = {}) {
     for (const name of realNames) {
         sources.set(`./${name}.js`, await readFile(new URL(`../public/${name}.js`, import.meta.url), "utf8"));
     }
-    const context = vm.createContext({ document, AbortController, DOMException, console, setTimeout });
+    const context = vm.createContext({ document, window: { addEventListener() {} }, AbortController, DOMException, console, setTimeout });
     const real = new Map();
     for (const [specifier, source] of sources) real.set(specifier, new vm.SourceTextModule(source, { context }));
     const stubs = new Map();
@@ -264,6 +273,26 @@ test("settings show and save the loop limit, rejecting invalid values", async ()
     app.saveSettingsFromModal();
     assert.equal(getSettings().maxTurns, 2);
     assert.equal(elements.get("settings-msg").textContent, "Saved.");
+});
+
+test("settings tabs switch panels and support arrow-key navigation", async () => {
+    const { app, elements } = await setup();
+    app.initSettingsModal();
+
+    const memoryTab = elements.get("settings-tab-memory");
+    memoryTab.dispatch("click");
+    assert.equal(memoryTab.ariaSelected, "true");
+    assert.equal(elements.get("settings-panel-memory").hidden, false);
+    assert.equal(elements.get("settings-panel-general").hidden, true);
+    assert.equal(elements.get("settings-tab-memory").tabIndex, 0);
+
+    let prevented = false;
+    memoryTab.dispatch("keydown", { key: "ArrowLeft", preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(elements.get("settings-tab-files").ariaSelected, "true");
+    assert.equal(elements.get("settings-panel-files").hidden, false);
+    assert.equal(elements.get("settings-panel-memory").hidden, true);
+    assert.equal(elements.get("settings-tab-files").focusCount, 1);
 });
 
 test("the configured limit stops the main chat after that many model turns", async () => {

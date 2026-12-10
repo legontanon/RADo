@@ -22,6 +22,24 @@ const settingsMsg = document.getElementById("settings-msg");
 const modalFileList = document.getElementById("modal-file-list");
 const dropOverlay = document.getElementById("drop-overlay");
 const fileInput = document.getElementById("file-input");
+const settingsTabPanels = [
+    ["settings-tab-general", "settings-panel-general"],
+    ["settings-tab-files", "settings-panel-files"],
+    ["settings-tab-memory", "settings-panel-memory"]
+].map(([tabId, panelId]) => ({
+    tab: document.getElementById(tabId),
+    panel: document.getElementById(panelId)
+}));
+
+function selectSettingsTab(selected) {
+    for (const { tab, panel } of settingsTabPanels) {
+        const active = tab === selected;
+        tab.ariaSelected = String(active);
+        tab.tabIndex = active ? 0 : -1;
+        tab.classList.toggle("active", active);
+        panel.hidden = !active;
+    }
+}
 
 export function isSettingsOpen() {
     return !settingsModal.classList.contains("hidden");
@@ -172,6 +190,23 @@ async function handleFileUploads(fileList) {
 }
 
 export function initSettingsModal() {
+    const settingsTabs = settingsTabPanels.map(({ tab }) => tab);
+    for (const [index, tab] of settingsTabs.entries()) {
+        tab.addEventListener("click", () => selectSettingsTab(tab));
+        tab.addEventListener("keydown", (event) => {
+            let next;
+            if (event.key === "ArrowRight") next = (index + 1) % settingsTabs.length;
+            else if (event.key === "ArrowLeft") next = (index - 1 + settingsTabs.length) % settingsTabs.length;
+            else if (event.key === "Home") next = 0;
+            else if (event.key === "End") next = settingsTabs.length - 1;
+            else return;
+            event.preventDefault();
+            const target = settingsTabs[next];
+            selectSettingsTab(target);
+            target.focus();
+        });
+    }
+
     document.getElementById("btn-upload").addEventListener("click", requestUpload);
     document.getElementById("btn-modal-upload").addEventListener("click", requestUpload);
     document.getElementById("btn-modal-new-file").addEventListener("click", () => {

@@ -588,6 +588,26 @@ display: flex;
 flex-direction: column;
 gap: 16px;
 }
+.settings-tabs {
+display: flex;
+gap: 6px;
+border-bottom: 1px solid var(--border);
+}
+.settings-tab {
+border: 0;
+border-radius: 6px 6px 0 0;
+color: var(--muted);
+background: transparent;
+padding: 7px 12px;
+}
+.settings-tab:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+.settings-tab.active {
+color: var(--text);
+background: var(--panel-2);
+box-shadow: inset 0 -2px var(--accent);
+}
+.settings-panel { min-width: 0; }
+.settings-panel[hidden] { display: none; }
 .field-grid {
 display: grid;
 grid-template-columns: 1fr 180px 120px;

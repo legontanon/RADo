@@ -112,7 +112,16 @@
             <button id="btn-close-settings" class="tiny">Close</button>
         </div>
         <div class="modal-body">
-            <div>
+            <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+                <button id="settings-tab-general" class="settings-tab active" type="button" role="tab"
+                        aria-selected="true" aria-controls="settings-panel-general" tabindex="0">Settings</button>
+                <button id="settings-tab-files" class="settings-tab" type="button" role="tab"
+                        aria-selected="false" aria-controls="settings-panel-files" tabindex="-1">Workspace Files</button>
+                <button id="settings-tab-memory" class="settings-tab" type="button" role="tab"
+                        aria-selected="false" aria-controls="settings-panel-memory" tabindex="-1">Memory</button>
+            </div>
+            <section id="settings-panel-general" class="settings-panel" role="tabpanel"
+                     aria-labelledby="settings-tab-general" tabindex="0">
                 <div style="font-weight:600;margin-bottom:8px;">Inference Endpoint</div>
                 <div class="field-grid">
                     <div class="field-group">
@@ -156,9 +165,10 @@
                     <button id="btn-save-settings" class="primary">Save Settings</button>
                     <span id="settings-msg" style="font-size:12px;color:var(--green);"></span>
                 </div>
-            </div>
+            </section>
 
-            <div>
+            <section id="settings-panel-files" class="settings-panel" role="tabpanel"
+                     aria-labelledby="settings-tab-files" tabindex="0" hidden>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                     <span style="font-weight:600;">Workspace Files (middleman.py)</span>
                     <div style="display:flex;gap:6px;">
@@ -167,9 +177,10 @@
                     </div>
                 </div>
                 <div id="modal-file-list" class="modal-file-list"></div>
-            </div>
+            </section>
 
-            <div>
+            <section id="settings-panel-memory" class="settings-panel" role="tabpanel"
+                     aria-labelledby="settings-tab-memory" tabindex="0" hidden>
                 <div class="memory-row-head" style="margin-bottom:6px;">
                     <div>
                         <span style="font-weight:600;">LLM Persistent Memory</span>
@@ -197,7 +208,7 @@
                     </div>
                     <div id="memory-audit" class="memory-list"></div>
                 </details>
-            </div>
+            </section>
         </div>
     </div>
 </div>
