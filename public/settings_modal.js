@@ -1,5 +1,5 @@
 // Settings modal (endpoint, model, limits, LLM memory, workspace file list) and file uploads.
-import { getLlmMemory, saveLlmMemory } from "./storage.js";
+import { initMemoryPanel, refreshMemoryPanel } from "./memory_panel.js";
 import { formatBytes, isHtmlFileName } from "./util.js";
 import { getApiBase, apiUrl } from "./api.js";
 import { defaultEndpoint, getSettings, saveSettings, SAMPLER_FIELDS } from "./settings.js";
@@ -20,8 +20,6 @@ const cfgMaxToolOutput = document.getElementById("cfg-max-tool-output");
 const samplerInputs = Object.fromEntries(SAMPLER_FIELDS.map((k) => [k, document.getElementById(`cfg-${k.replaceAll("_", "-")}`)]));
 const settingsMsg = document.getElementById("settings-msg");
 const modalFileList = document.getElementById("modal-file-list");
-const memoryEditor = document.getElementById("memory-editor");
-const memoryMsg = document.getElementById("memory-msg");
 const dropOverlay = document.getElementById("drop-overlay");
 const fileInput = document.getElementById("file-input");
 
@@ -115,9 +113,8 @@ export async function openSettingsModal() {
     cfgMaxToolOutput.value = String(cfg.maxToolOutput);
     for (const k of SAMPLER_FIELDS) samplerInputs[k].value = cfg.sampling[k] ?? "";
     settingsMsg.textContent = "";
-    memoryEditor.value = JSON.stringify(getLlmMemory(), null, 2);
-    memoryMsg.textContent = "";
     settingsModal.classList.remove("hidden");
+    refreshMemoryPanel();
     await syncAllFileViews();
     renderSettingsModalFiles();
     renderExplorerTree();
@@ -196,27 +193,7 @@ export function initSettingsModal() {
 
     document.getElementById("btn-save-settings").addEventListener("click", saveSettingsFromModal);
 
-    document.getElementById("btn-save-memory").addEventListener("click", () => {
-        try {
-            const parsed = JSON.parse(memoryEditor.value || "{}");
-            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                throw new Error("Memory must be a JSON object.");
-            }
-            saveLlmMemory(parsed);
-            memoryMsg.textContent = "Memory JSON saved.";
-            memoryMsg.style.color = "var(--green)";
-        } catch (err) {
-            memoryMsg.textContent = `Invalid JSON: ${err.message}`;
-            memoryMsg.style.color = "var(--red)";
-        }
-    });
-
-    document.getElementById("btn-clear-memory").addEventListener("click", () => {
-        saveLlmMemory({});
-        memoryEditor.value = "{}";
-        memoryMsg.textContent = "Memory cleared.";
-        memoryMsg.style.color = "var(--amber)";
-    });
+    initMemoryPanel();
 
     fileInput.addEventListener("change", (e) => {
         handleFileUploads(e.target.files);

@@ -1,4 +1,4 @@
-// Runs browser-only tools (sandbox, Stage window, memory, ...) on behalf of the server-side agent loop.
+// Runs browser-only tools (sandbox, Stage window, ...) on behalf of the server-side agent loop.
 import { log } from "./logger.js";
 import { on } from "./events.js";
 import { getToolHandler } from "./tool_registry.js";

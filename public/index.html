@@ -170,15 +170,33 @@
             </div>
 
             <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                    <span style="font-weight:600;">LLM Persistent Memory (JSON)</span>
-                    <div style="display:flex;gap:6px;">
-                        <button id="btn-save-memory" class="tiny primary">Save JSON</button>
-                        <button id="btn-clear-memory" class="tiny danger">Clear Memory</button>
+                <div class="memory-row-head" style="margin-bottom:6px;">
+                    <div>
+                        <span style="font-weight:600;">LLM Persistent Memory</span>
+                        <span id="memory-total" class="memory-meta"></span>
+                    </div>
+                    <div class="memory-actions">
+                        <label title="The model in the current chat cannot change memory while this is on."><input type="checkbox" id="memory-freeze-session">Freeze this chat</label>
+                        <label title="No model can change memory while this is on."><input type="checkbox" id="memory-freeze-global">Freeze all chats</label>
+                        <button id="btn-memory-add" class="tiny primary">+ Key</button>
+                        <button id="btn-memory-refresh" class="tiny">Refresh</button>
                     </div>
                 </div>
-                <textarea id="memory-editor" rows="7" style="width:100%;font-family:var(--mono);font-size:12px;"></textarea>
+                <div id="memory-keys" class="memory-list"></div>
                 <div id="memory-msg" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
+                <details id="memory-audit-box" class="memory-audit">
+                    <summary>Audit log</summary>
+                    <div class="memory-actions" style="margin:6px 0;">
+                        <select id="memory-audit-actor" aria-label="Filter by actor">
+                            <option value="">All actors</option>
+                            <option value="model">Model</option>
+                            <option value="user">User</option>
+                        </select>
+                        <label><input type="checkbox" id="memory-audit-session">This chat only</label>
+                        <button id="memory-audit-key" class="tiny hidden" title="Clear the key filter"></button>
+                    </div>
+                    <div id="memory-audit" class="memory-list"></div>
+                </details>
             </div>
         </div>
     </div>

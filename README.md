@@ -37,6 +37,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
 | `--context-max-chars` | `92000` | Character cap for `/v1/chat/completions` payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables pruning. |
 | `--chats-dir` | `chats/` next to `--workspace` | Where server-side chats are stored, one JSON file per chat. Kept outside the workspace jail, so the model's file tools cannot reach it. |
+| `--memory-dir` | the directory containing `--workspace` (`~/.rado`) | Where LLM memory is stored: `memory.json` and `memory_audit.jsonl`. Kept outside the workspace jail, so the model's file tools cannot reach it. |
 | `--trace-tools` | off | Logs each tool name, description and parameter description in every chat request sent to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
 | `--trace-tool-args` | off | Logs each tool call's raw JSON arguments exactly as llama-server streamed them, before parsing. Use it to tell whether a lost character (e.g. a trailing newline) was already missing upstream. Noisy; for debugging. |
 | `--with-tasks` | off | Enables the `/api/tasks*` endpoints (server-side Python task sandbox). When off, those paths are not served. |
@@ -69,15 +70,22 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | POST | `/api/chats/stop` | Stop a run. Body: `{session}`. |
 | POST | `/api/chats/{save,delete,import}` | Store, remove or bulk-add chats (`import` skips ids the server already has). Saving a running chat changes only its title. |
 | POST | `/api/chats/tool-result` | The browser's answer to a `tool_request` event. Body: `{call_id, client, result}`. |
+| GET | `/api/memory` | LLM memory for the editor: `{frozen, total_chars, keys: {<key>: {value, chars, locked, updated_at, updated_by}}}`. Query: `session_id` (makes `frozen` reflect that chat's freeze as well as the global one; `frozen_global` and `frozen_session` give each separately). |
+| PUT | `/api/memory/<key>` | Create or edit a key as the user. Body: `{value, locked?}`. Returns `{ok, event_id}`. Percent-encode the key. |
+| DELETE | `/api/memory/<key>` | Delete a key as the user. Returns `{ok, event_id}`; `404` if it does not exist. |
+| PATCH | `/api/memory/<key>/lock` | Lock or unlock a key. Body: `{locked}`. The model cannot change or delete a locked key. |
+| GET | `/api/memory/audit` | Audit events, newest first. Query: `key`, `session_id`, `actor` (`model` or `user`), `limit` (1-1000, default 50). |
+| POST | `/api/memory/revert` | Restore a key to an audit event's `old_value` (removing the key if that was `null`). Body: `{event_id}`. Returns `{ok, key, restored, new_event_id}`. |
+| POST | `/api/memory/freeze` | Make memory read-only for the model. Body: `{frozen, session_id?}`. Without `session_id` it applies to every chat (`scope: "global"`); with it, only to that chat (`scope: "session"`). |
 | any | `/v1/*` | Streaming reverse proxy to llama-server. |
 
-All `POST /api/*` requests must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
+All `POST`, `PUT`, `PATCH` and `DELETE` requests to `/api/*` must send `X-RADo-Client: 1`. The bundled UI does this automatically. This blocks cross-site form or `text/plain` requests from other web pages (CSRF). For `curl`, add `-H "X-RADo-Client: 1"`.
 
 For `/api/files/sed`, a range starting within the file and ending beyond it
 includes the remaining lines through EOF. A range starting beyond EOF is rejected.
 
-At UI startup, llama-server properties are loaded into persistent LLM memory under
-`llama_props`. The `get_llama_props` tool reads that snapshot; reload the UI to
+At UI startup, llama-server properties are cached in the browser's localStorage under
+`llama_props` (they are not part of the LLM memory below). The `get_llama_props` tool reads that snapshot; reload the UI to
 refresh it. If loading fails, the UI reports the error and removes the old snapshot.
 Properties come from `--llama-url`, not a custom chat endpoint in settings.
 
@@ -86,12 +94,38 @@ Properties come from `--llama-url`, not a custom chat endpoint in settings.
 The agent loop runs in the server (`tools/chats.py`), not in the browser. The server owns the chats, stored under `--chats-dir`, and keeps working when the page is reloaded or closed. A page attaches to the `/api/chats/events` stream and renders from it; after a reload it loads a snapshot, shows the text streamed so far and carries on.
 
 - **Screen wake lock:** while any chat is running, a visible browser page requests a screen wake lock and releases it after the last run finishes. Browsers may release it when the page is hidden; the page requests it again when visible. This requires browser support and a secure context (such as localhost), and cannot prevent sleep after the page is hidden or closed.
-- **Server-side tools:** the file, web, journal and task tools and the chat-delegation tools (`create_chat`, `send_to_chat`, `list_chats`, `read_chat`) run on the server. Their schemas are defined on the server in `tools/chat_tool_schemas.json` (the task sandbox only with `--with-tasks`). The page sends only the schemas of its browser-only tools with each `send`, and the server adds its own; a page cannot replace a server-side schema.
-- **Browser-only tools:** `execute_js`, the Stage window tools, `get_llama_props` and the memory tools need a live page. The server forwards each call to the attached page. With no page attached the call fails at once with a "needs the browser UI" result. If the page disconnects while the call runs, it is reported as "interrupted, may or may not have completed". Either way the loop continues, and the model is told rather than the call being repeated.
+- **Server-side tools:** the file, web, journal, task and memory tools and the chat-delegation tools (`create_chat`, `send_to_chat`, `list_chats`, `read_chat`) run on the server. Their schemas are defined on the server in `tools/chat_tool_schemas.json` (the task sandbox only with `--with-tasks`). The page sends only the schemas of its browser-only tools with each `send`, and the server adds its own; a page cannot replace a server-side schema.
+- **Browser-only tools:** `execute_js`, the Stage window tools and `get_llama_props` need a live page. The server forwards each call to the attached page. With no page attached the call fails at once with a "needs the browser UI" result. If the page disconnects while the call runs, it is reported as "interrupted, may or may not have completed". Either way the loop continues, and the model is told rather than the call being repeated.
 - **Stopping:** the loop ends when the model stops calling tools, when you press Stop, or when the turn limit or the repeated-call guard trips. A reload does not stop it. A stop also cuts the model stream and records a result for any tool call that did not finish, so the history stays valid.
 - **After a server restart:** tool calls that never got a result are given an "interrupted" result, so the chat can be continued. A run that was in progress is not resumed.
 - **Chat endpoint setting:** the "Chat Completions URL" setting no longer affects chats; the server always calls `--llama-url`.
 - **Migration:** chats that older versions kept in the browser's localStorage are uploaded to the server on first load, then removed from localStorage.
+
+## LLM memory
+
+The model's persistent key-value memory (`get_memory`, `save_memory`, `delete_memory`) is stored by the server (`tools/memory.py`) in `--memory-dir`, in two files:
+
+- `memory.json`: the current keys, each with `value`, `locked`, `updated_at` and `updated_by`, plus the freeze switches.
+- `memory_audit.jsonl`: an append-only log, one JSON object per line, written before the state changes.
+
+Every write, delete, lock change, revert and blocked model attempt adds one line:
+
+```json
+{"id": "mem_1796892270910_a4f9", "ts": "2026-12-10T12:19:30.910Z", "action": "set", "key": "stage1_testing",
+ "actor": "model", "session_id": "sess_mxh8etar_cvtn5s", "tool_call_id": "MNZOnDtS3Mfw2sIZlieh2oRwDDbvqODW",
+ "old_value": "...", "new_value": "...", "char_delta": 142, "blocked": false, "reason": null}
+```
+
+- `action` is `set`, `delete`, `lock`, `unlock`, `revert` or `blocked`. `actor` is `model` (the memory tools) or `user` (the UI or the HTTP API); `session_id` and `tool_call_id` are `null` for the user.
+- `old_value` is `null` when the key is created and `new_value` is `null` when it is deleted. Values are stored in full, so a revert needs no patch chain. `char_delta` is the change in length.
+- A blocked attempt has `action: "blocked"`, `blocked: true` and a `reason` of `key_locked`, `session_frozen` or `global_frozen`. `old_value` is the value that was kept and `new_value` is what the model tried to write (`null` for a delete). The model gets an error telling it not to retry.
+- Locks and freezes restrict only the model. The user can always edit, delete and revert. A session freeze covers only that chat, not chats it delegates to.
+- A key is 1-200 characters without control characters; a value is a string of at most 100000 characters. If the model passes a non-string value, it is stored as JSON text.
+- If `memory.json` cannot be parsed, memory requests fail and the file is left untouched.
+
+Storage & Settings in the UI lists the keys with lock, edit, history and delete controls, the two freeze switches, and the audit log with a Revert button on each change.
+
+Memory that older versions kept in the browser's localStorage is uploaded on first load (keys the server already has are kept as they are), then removed from localStorage. Scheduled runs can now use the memory tools, because they no longer need a page.
 
 ## Security
 

@@ -1,8 +1,8 @@
-// llama-server properties cached in persistent LLM memory at startup.
+// llama-server properties cached in the browser's localStorage at startup.
 import { apiJson } from "../api.js";
 import { getLlmMemory, saveLlmMemory } from "../storage.js";
 
-const MEMORY_KEY = "llama_props";
+export const MEMORY_KEY = "llama_props";
 let loadError = "Properties have not finished loading.";
 
 export async function loadLlamaProps() {

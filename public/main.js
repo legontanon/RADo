@@ -29,6 +29,7 @@ import { exportSessionLlama } from "./llama_export.js";
 import { processUserMessage, stopActiveGeneration } from "./agent_loop.js";
 import { initChatSync } from "./chat_sync.js";
 import { initSettingsModal, openSettingsModal, isSettingsOpen, requestUpload, refreshSettingsFilesIfOpen } from "./settings_modal.js";
+import { migrateLocalMemory } from "./memory_panel.js";
 import * as stageTools from "./tools/window.js";
 import { loadLlamaProps } from "./tools/llama.js";
 
@@ -153,6 +154,9 @@ async function init() {
         onFilesSynced: refreshSettingsFilesIfOpen
     });
     bindEvents();
+    await migrateLocalMemory().catch((err) => {
+        log.storage.warn("Could not move the local LLM memory to the server; it stays in localStorage.", err);
+    });
     await initChatSync();
     renderActiveSessionChat();
     updateContextMeter();

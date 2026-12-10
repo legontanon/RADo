@@ -32,6 +32,7 @@ from tools import tasks as tool_tasks
 from tools import scheduler as tool_scheduler
 from tools import llama as tool_llama
 from tools import chats as tool_chats
+from tools import memory as tool_memory
 from tools import trace as tool_trace
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -60,6 +61,7 @@ TOOL_MODULES = [
     tool_trace,
     tool_llama,
     tool_chats,
+    tool_memory,
 ]
 
 
@@ -148,7 +150,22 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/v1/"):
             return self.proxy_llama()
+        return self.dispatch_write("handle_post", path, parsed.query)
 
+    def do_PUT(self):
+        parsed = urllib.parse.urlparse(self.path)
+        return self.dispatch_write("handle_put", parsed.path, parsed.query)
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        return self.dispatch_write("handle_delete", parsed.path, parsed.query)
+
+    def do_PATCH(self):
+        parsed = urllib.parse.urlparse(self.path)
+        return self.dispatch_write("handle_patch", parsed.path, parsed.query)
+
+    def dispatch_write(self, hook: str, path: str, query: str):
+        """Routes a state-changing request to the first tool module whose `hook` handles the path."""
         # Custom header forces a CORS preflight, which cross-origin pages can't pass.
         # Blocks simple-request CSRF against the /api write endpoints.
         if path.startswith("/api/") and self.headers.get("X-RADo-Client") != "1":
@@ -156,7 +173,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
 
         try:
             for mod in TOOL_MODULES:
-                if hasattr(mod, "handle_post") and mod.handle_post(self, path, parsed.query, CONFIG):
+                if hasattr(mod, hook) and getattr(mod, hook)(self, path, query, CONFIG):
                     return
             return self.send_json(404, {"error": f"Unknown endpoint: {path}"})
         except tool_jail.JailError as exc:
@@ -346,6 +363,7 @@ def main():
     parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
     parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
     parser.add_argument("--chats-dir", default=None, help="Directory for server-side chat sessions, one JSON file each (default: a 'chats' directory next to --workspace, outside the file jail)")
+    parser.add_argument("--memory-dir", default=None, help="Directory for LLM memory: memory.json and memory_audit.jsonl (default: the directory containing --workspace, i.e. ~/.rado, outside the file jail)")
     parser.add_argument("--trace-tools", action="store_true", help="Log every tool name, description and parameter description in each /v1/chat/completions payload forwarded to llama-server (noisy; for debugging)")
     parser.add_argument("--trace-tool-args", action="store_true", help="Log the raw tool-call arguments exactly as received from llama-server, before parsing (for debugging lost or altered characters such as trailing newlines)")
     args = parser.parse_args()
@@ -363,6 +381,7 @@ def main():
     CONFIG["with_tasks"] = args.with_tasks
     tool_trace.init(CONFIG, [n for n, on in (("tools", args.trace_tools), ("tool-args", args.trace_tool_args)) if on])
     CONFIG["chats_dir"] = Path(args.chats_dir).resolve() if args.chats_dir else ws.parent / "chats"
+    CONFIG["memory_dir"] = Path(args.memory_dir).resolve() if args.memory_dir else ws.parent
     CONFIG["log"] = _log
     tool_chats.start(CONFIG)
     tool_scheduler.start(CONFIG)
@@ -378,6 +397,7 @@ def main():
         f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}",
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
         f"  Chats      : {tool_chats.describe()}",
+        f"  Memory     : {CONFIG['memory_dir'] / tool_memory.STATE_FILE}",
         f"  Scheduler  : {tool_scheduler.describe()}",
         f"  Modules    : {', '.join(m.__name__ for m in TOOL_MODULES)}",
     ]

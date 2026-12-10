@@ -28,7 +28,7 @@ sandboxed workspace. Everything below is about the browser UI.</p>
     <dt>Clear Chat</dt>
     <dd>Deletes the messages in the current chat.</dd>
     <dt>Storage &amp; Settings</dt>
-    <dd>Sets the model name, context limit, and main chat loop limit (default 40 model turns per message). The loop limit applies to new responses; delegated chats have their own limits. It also lists workspace files and edits the persistent memory JSON.</dd>
+    <dd>Sets the model name, context limit, and main chat loop limit (default 40 model turns per message). The loop limit applies to new responses; delegated chats have their own limits. It also lists workspace files and manages the model's persistent memory: add, edit or delete keys, <strong>Lock</strong> a key so the model cannot change it, and <strong>Freeze</strong> memory for this chat or for all chats so the model can only read it. The audit log lists every change and every blocked attempt, and <strong>Revert</strong> restores a key to the value it had before a change.</dd>
     <dt>Explorer</dt>
     <dd>Shows or hides the workspace file tree on the right.</dd>
     <dt>Tasks</dt>
@@ -40,7 +40,7 @@ sandboxed workspace. Everything below is about the browser UI.</p>
     <li>Type a message and press <kbd>Enter</kbd> to send. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line.</li>
     <li>While the model is responding, the Send button becomes Stop.</li>
     <li>Responses run on the server. You can browse other chats, or reload or close the page, while a response continues; reopen the chat to see it or stop it. Running chats are marked in the Explorer and can run at the same time. Sending another message to a chat is unavailable until it finishes, and a running chat cannot be duplicated or cleared.</li>
-    <li>Tools that need this page (the JavaScript sandbox, the Stage window, memory) cannot run while no page is open. The model is told, and the response continues without them. A tool that was running when the page was reloaded is reported as interrupted.</li>
+    <li>Tools that need this page (the JavaScript sandbox, the Stage window) cannot run while no page is open. The model is told, and the response continues without them. A tool that was running when the page was reloaded is reported as interrupted.</li>
     <li>Each message has buttons to hide its content (◌), fork the session up to it (Fork), duplicate it (Dup), or delete it (×).</li>
     <li>The <strong>Hide</strong> bar above the chat filters out one kind of message: user, assistant, tool calls, tool results, or system. Hidden messages stay in the history.</li>
 </ul>

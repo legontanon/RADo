@@ -246,6 +246,26 @@ class ServerChatTests(ServerCase):
         points = {t["name"]: t["enabled"] for t in self.request("GET", "/api/trace")[1]["tracepoints"]}
         self.assertEqual(points, {"tools": False, "tool-args": True})
 
+    def test_llm_memory_writes_are_audited_with_chat_and_call_ids_and_a_freeze_blocks_them(self):
+        sid = self.new_chat()
+        self.llama.script = [[("tool", "save_memory", json.dumps({"key": "fact", "value": "v1"}))], ["done"]]
+        self.assertEqual(self.send(sid)[0], 202)
+        wait_for(self.finished(sid), what="run end")
+        msgs = self.messages(sid)
+        self.assertEqual(msgs[2]["content"], 'Saved memory["fact"].')
+        event = self.request("GET", f"/api/memory/audit?session_id={sid}")[1]["events"][0]
+        self.assertEqual((event["action"], event["actor"], event["tool_call_id"], event["new_value"]),
+                         ("set", "model", msgs[1]["tool_calls"][0]["id"], "v1"))
+
+        self.assertEqual(self.request("POST", "/api/memory/freeze", {"frozen": True, "session_id": sid})[0], 200)
+        self.llama.script = [[("tool", "save_memory", json.dumps({"key": "fact", "value": "v2"}))], ["done"]]
+        self.assertEqual(self.send(sid)[0], 202)
+        wait_for(self.finished(sid), what="second run end")
+        self.assertIn("froze memory for this chat", self.messages(sid)[6]["content"])
+        self.assertEqual(self.request("GET", "/api/memory")[1]["keys"]["fact"]["value"], "v1")
+        blocked = self.request("GET", f"/api/memory/audit?session_id={sid}&limit=1")[1]["events"][0]
+        self.assertEqual((blocked["action"], blocked["reason"], blocked["new_value"]), ("blocked", "session_frozen", "v2"))
+
     def test_llm_can_make_and_remove_directories(self):
         sid = self.new_chat()
         ws = Path(self.tmp.name) / "ws"

@@ -1,5 +1,6 @@
 // storage.js
-// localStorage keys, JSON helpers, and persistent LLM memory.
+// localStorage keys and JSON helpers. LLM memory now lives on the server (/api/memory); the
+// getLlmMemory/saveLlmMemory object only holds the llama-server properties snapshot and keys not yet migrated.
 
 export const KEYS = {
     settings: "rado_settings_v1",

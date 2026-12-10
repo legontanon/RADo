@@ -15,6 +15,7 @@ import time
 import urllib.parse
 
 from tools import files as tool_files
+from tools import memory as tool_memory
 from tools import sysjournal as tool_sysjournal
 from tools import tasks as tool_tasks
 from tools import trace as tool_trace
@@ -324,6 +325,65 @@ def _trace_control(args, ctx):
     return "\n".join(f"{t['name']}: {'on' if t['enabled'] else 'off'} - {t['description']}" for t in res["tracepoints"])
 
 
+# -----------------------------------------------------------------------------
+# Memory
+# -----------------------------------------------------------------------------
+BLOCKED_MEMORY = {
+    "key_locked": "the user locked this key",
+    "session_frozen": "the user froze memory for this chat",
+    "global_frozen": "the user froze memory",
+}
+
+
+def _memory_key(args: dict) -> str | None:
+    key = args.get("key")
+    if key is None or key == "":
+        return None
+    return key if isinstance(key, str) else str(key)
+
+
+def _memory_blocked(event: dict) -> str:
+    return (f"Error: memory[\"{event['key']}\"] was not changed: {BLOCKED_MEMORY.get(event['reason'], event['reason'])}. "
+            "Do not retry.")
+
+
+def _get_memory(args, ctx):
+    mem = tool_memory.values(ctx["config"])
+    key = _memory_key(args)
+    if key is not None:
+        return json.dumps({key: mem[key]}, ensure_ascii=False) if key in mem else f"Key \"{key}\" not found."
+    return json.dumps(mem, ensure_ascii=False, indent=2)
+
+
+def _save_memory(args, ctx):
+    key = _memory_key(args)
+    if key is None:
+        return "Error: `key` is required."
+    value = args.get("value")
+    if not isinstance(value, str):
+        value = "" if value is None else json.dumps(value, ensure_ascii=False)
+    try:
+        event = tool_memory.set_value(ctx["config"], key, value, actor="model",
+                                      session_id=ctx["session_id"], tool_call_id=ctx["tool_call_id"])
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _memory_blocked(event) if event["blocked"] else f"Saved memory[\"{key}\"]."
+
+
+def _delete_memory(args, ctx):
+    key = _memory_key(args)
+    if key is None:
+        return "Error: `key` is required."
+    try:
+        event = tool_memory.delete_key(ctx["config"], key, actor="model",
+                                       session_id=ctx["session_id"], tool_call_id=ctx["tool_call_id"])
+    except FileNotFoundError:
+        return f"Key \"{key}\" not found."
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _memory_blocked(event) if event["blocked"] else f"Deleted memory[\"{key}\"]."
+
+
 HANDLERS = {
     "list_user_files": _list_user_files,
     "read_user_file": _read_user_file,
@@ -340,10 +400,16 @@ HANDLERS = {
     "sysjournal_read": _sysjournal_read,
     "trace_control": _trace_control,
     "run_python_task": _run_python_task,
+    "get_memory": _get_memory,
+    "save_memory": _save_memory,
+    "delete_memory": _delete_memory,
 }
 
 
-def run(name: str, args: dict, *, config: dict, stop: threading.Event, max_output: int, changed: list) -> str:
+def run(name: str, args: dict, *, config: dict, stop: threading.Event, max_output: int, changed: list,
+        session_id: str | None = None, tool_call_id: str | None = None) -> str:
     """Runs a server-native tool. Workspace files it touched are appended to `changed`.
+    `session_id` and `tool_call_id` identify the calling chat and call in the memory audit log.
     Raises ToolError on failure and KeyError if `name` is not server-native."""
-    return str(HANDLERS[name](args, {"config": config, "stop": stop, "max_output": max_output, "changed": changed}))
+    return str(HANDLERS[name](args, {"config": config, "stop": stop, "max_output": max_output, "changed": changed,
+                                     "session_id": session_id, "tool_call_id": tool_call_id}))

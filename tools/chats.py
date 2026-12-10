@@ -10,8 +10,8 @@ Scheduled runs (tools/scheduler.py) use the same engine through run_to_completio
 Tools:
   - The schemas of the server-side tools live in tools/chat_tool_schemas.json and are added to every run;
     the browser only supplies the schemas of its own browser-only tools.
-  - API-backed tools (files, web, journal, tasks) and the chat-delegation tools run on the server.
-  - Browser-only tools (sandbox, stage window, memory, ...) are forwarded to the attached browser
+  - API-backed tools (files, web, journal, tasks, memory) and the chat-delegation tools run on the server.
+  - Browser-only tools (sandbox, stage window, ...) are forwarded to the attached browser
     as `tool_request` events. With no browser attached they fail immediately with an "unavailable"
     result; if the browser disconnects mid-call they resolve as "interrupted". Either way the loop
     keeps going and the model is told, so an interrupted tool is reported rather than silently repeated.
@@ -519,7 +519,8 @@ def _execute_tool(tc: dict, ctx: dict) -> str:
         if name in chat_tools.HANDLERS:
             changed: list = []
             try:
-                return chat_tools.run(name, args, config=_config, stop=ctx["stop"], max_output=cfg["max_output"], changed=changed)
+                return chat_tools.run(name, args, config=_config, stop=ctx["stop"], max_output=cfg["max_output"], changed=changed,
+                                      session_id=ctx["sid"], tool_call_id=tc.get("id"))
             finally:
                 if changed:
                     hub.publish("files_changed", session=ctx["sid"], names=sorted(set(changed)))
