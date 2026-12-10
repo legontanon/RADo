@@ -1,9 +1,10 @@
 # Fixes:
 ## HTML:
 - [ ] resizable explorer
-- [ ] use pink
+- [ ] use pink for reasoning blocks
 ### chat
-- [ ] 
+- [ ] return errors to the main chat, so the llm can take action 
+
 ### environ
 - [ ] named tasks (it's horribly dysfunctional as it is)
 - [ ] named subchats
