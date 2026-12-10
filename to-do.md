@@ -21,4 +21,4 @@
 - [ ] `web_search`: DuckDuckGo answers with an anti-bot challenge, now reported as an error instead of "No results found". Choose a working search backend, then rerun T7.1/T7.2.
 - [x] Reconcile conflicting evidence: journal `lines` clamps to 2000 and lines are not cut at 200 chars (schema wording fixed); `fs.transform` without `outName` does write in place.
 - [x] Python sandbox containment retested with paths that resolve outside the workspace: reads, writes, listings and symlinks are all denied.
-- [ ] Correct the stage-window instructions to use the structured logger API (`window.dbg.info(...)`), not `window.dbg(...)`.
+- [x] Stage-window instructions describe `dbg` as a logger object (`dbg.info(...)`), not a function.
