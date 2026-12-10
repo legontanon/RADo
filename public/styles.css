@@ -91,10 +91,9 @@ gap: 8px;
 flex-wrap: wrap;
 }
 .brand {
-font-weight: 700;
-font-size: 15px;
-color: #8ab4ff;
-letter-spacing: 0.2px;
+display: block;
+width: auto;
+height: 26px;
 }
 .ctx-pill {
 font-family: var(--mono);
