@@ -17,7 +17,7 @@
 
 ## testing campaign follow-ups
 - [x] `read_user_file`: small `max_chars` values are honoured (the floor of 100 is gone), and an empty line range gets a clear header instead of "lines 100-10".
-- [ ] Re-run Stage 1 with raw tool outputs saved to files: the report replaces the plan's P1–P26 with other tests, and four of its anomalies do not reproduce on current code (char-vs-byte size, stripped trailing newline, literal `\n` in patch replacement, sed insert past EOF silently dropped).
+- [ ] Re-run Stage 1 through the agent on the deployed server. Run directly against the tools, P1–P26 pass except P10/P12, where the plan expects 76 chars but `-EDITED` adds 7 (77); amending the plan needs approval.
 - [ ] Diagnose why `web_search` returns no results for common queries, then rerun T7.1/T7.2 within the planned call budget.
 - [ ] Reconcile incomplete or conflicting evidence: Stage 5 omits its line-cap checks; Stage 7 exceeds its search-call budget; Stage 2's transform verdict differs between the task report and summary.
 - [ ] Retest Python sandbox relative-read containment with a path that actually resolves outside the workspace; the Stage 3 probe resolved inside it.
