@@ -1,7 +1,7 @@
 # Fixes:
 ## HTML:
 - [ ] resizable explorer
-- [ ] use pink for reasoning blocks
+- [x] use pink for reasoning blocks
 ### chat
 - [ ] return errors to the main chat, so the llm can take action 
 

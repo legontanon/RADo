@@ -11,6 +11,7 @@
 --amber: #f0b429;
 --red: #ef5350;
 --purple: #b388ff;
+--pink: #ff80ab;
 --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 --radius: 8px;
@@ -216,16 +217,16 @@ width: 100%;
 max-width: 880px;
 margin: 0 auto;
 flex-shrink: 0;
-background: rgba(179, 136, 255, 0.055);
-border: 1px solid rgba(179, 136, 255, 0.28);
-border-left: 3px solid var(--purple);
+background: rgba(255, 128, 171, 0.055);
+border: 1px solid rgba(255, 128, 171, 0.28);
+border-left: 3px solid var(--pink);
 border-radius: 6px;
 padding: 8px 11px;
 }
 details.reasoning-card summary {
 cursor: pointer;
 font-size: 11.5px;
-color: #c4a8ff;
+color: #ffb3cb;
 user-select: none;
 }
 details.reasoning-card .reasoning-status { opacity: 0.7; }
