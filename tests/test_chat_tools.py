@@ -7,9 +7,11 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tools import chat_tools
+from tools import sysjournal
 from tools import web as tool_web
 
 
@@ -41,6 +43,30 @@ class ReadUserFileTests(unittest.TestCase):
                          "[ten.txt empty: start_line 100 is beyond line 10 (file has 10 lines, 40 chars)]\n")
         self.assertEqual(self.read(start_line=5, end_line=3),
                          "[ten.txt empty: start_line 5 is beyond line 3 (file has 10 lines, 40 chars)]\n")
+
+
+class SysjournalReadTests(unittest.TestCase):
+    def test_priority_and_regex_filters_reach_the_journal_reader(self):
+        output = "\n".join([
+            "2026-12-10T12:00:00+00:00 host rado[1]: info routine",
+            "2026-12-10T12:01:00+00:00 host rado[1]: warning CUDA failed",
+            "2026-12-10T12:02:00+00:00 host rado[1]: warning unrelated",
+        ])
+        proc = SimpleNamespace(returncode=0, stdout=output, stderr="")
+
+        with mock.patch.object(sysjournal.subprocess, "run", return_value=proc) as run:
+            result = run_tool("sysjournal_read", {
+                "unit": "rado",
+                "priority": "warning",
+                "grep": "cuda|oom",
+                "ignore_case": True,
+            }, {"journal_units": ["rado"]})
+
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("-p") + 1], "warning")
+        self.assertIn("warning CUDA failed", result)
+        self.assertNotIn("info routine", result)
+        self.assertNotIn("warning unrelated", result)
 
 
 class _FakeResponse:

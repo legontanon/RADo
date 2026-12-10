@@ -350,7 +350,7 @@
     "type": "function",
     "function": {
       "name": "sysjournal_read",
-      "description": "Reads recent systemd user journal entries for a unit (read-only). Use to diagnose llama-server or other service problems.",
+      "description": "Reads recent systemd user journal entries for a unit (read-only). Supports a minimum severity with `priority` and Python-regex matching with `grep`; combine them to narrow diagnostic output.",
       "parameters": {
         "type": "object",
         "properties": {
