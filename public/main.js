@@ -6,6 +6,7 @@ import { initTasksUI } from "./tasks_ui.js";
 import { getTools, loadServerFeatures } from "./tool_registry.js";
 import { initFilePeek, openFilePeek, getPeekElements, showLiveText } from "./file_peek.js";
 import { initExplorer, renderExplorerTree, syncAllFileViews } from "./explorer.js";
+import { initExplorerResize } from "./explorer_resize.js";
 import { initChatView, renderActiveSessionChat, appendSystemMessage } from "./chat_view.js";
 import { initComposer, insertIntoPrompt, setBusyState } from "./composer.js";
 import {
@@ -39,6 +40,7 @@ const stageStatus = document.getElementById("stage-status");
 const stageDims = document.getElementById("stage-dims");
 
 function bindEvents() {
+    initExplorerResize(document.getElementById("explorer-sidebar"), document.getElementById("explorer-resize"));
     initComposer({ onSubmit: processUserMessage, onStop: stopActiveGeneration });
     initChatView({
         actions: {

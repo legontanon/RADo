@@ -8,6 +8,7 @@ export const KEYS = {
     activeSession: "rado_active_session_v1",
     legacyHistory: "rado_chat_history_v1",
     explorerOpen: "rado_explorer_open_v1",
+    explorerWidth: "rado_explorer_width_v1",
     treeCollapse: "rado_tree_collapse_v1",
     explorerDotFiles: "rado_explorer_dot_files_v1",
     logConfig: "rado_log_config_v1",

@@ -294,7 +294,10 @@ line-height: 1.4;
 
 /* Right Collapsible Workspace Explorer */
 #explorer-sidebar {
+position: relative;
+box-sizing: border-box;
 width: 310px;
+min-width: min(200px, 85vw);
 max-width: 85vw;
 background: var(--panel);
 border-left: 1px solid var(--border);
@@ -302,6 +305,20 @@ display: flex;
 flex-direction: column;
 flex-shrink: 0;
 min-height: 0;
+}
+.explorer-resize {
+position: absolute;
+left: -5px;
+top: 0;
+bottom: 0;
+width: 10px;
+z-index: 1;
+cursor: col-resize;
+touch-action: none;
+}
+.explorer-resize:hover, .explorer-resize:focus-visible {
+background: rgba(79, 140, 255, 0.3);
+outline: none;
 }
 .explorer-header {
 display: flex;
