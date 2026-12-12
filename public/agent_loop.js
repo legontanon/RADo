@@ -34,7 +34,7 @@ export async function processUserMessage(text) {
             sampling: cfg.sampling,
             max_turns: cfg.maxTurns,
             max_tool_output: cfg.maxToolOutput,
-            system_prompt: getSystemPrompt(),
+            system_prompt: getSystemPrompt(cfg.systemMessage),
             tools: getTools()
         });
     } catch (err) {

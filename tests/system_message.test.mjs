@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import vm from "node:vm";
+
+async function setup(stored = new Map()) {
+    const elements = new Map();
+    const document = {
+        getElementById(id) {
+            if (!elements.has(id)) elements.set(id, {
+                value: "", textContent: "", style: {}, innerHTML: "", scrollTop: 0,
+                classList: { add() {}, remove() {}, contains() { return false; } }
+            });
+            return elements.get(id);
+        }
+    };
+    const localStorage = {
+        getItem: (key) => stored.get(key) ?? null,
+        setItem: (key, value) => stored.set(key, value)
+    };
+    const context = vm.createContext({ document, localStorage, console, location: { protocol: "http:" } });
+    const names = ["storage", "settings", "tool_registry", "settings_modal", "agent_loop"];
+    const modules = new Map();
+    for (const name of names) {
+        const source = await readFile(new URL(`../public/${name}.js`, import.meta.url), "utf8");
+        modules.set(`./${name}.js`, new vm.SourceTextModule(source, { context }));
+    }
+    const sent = [];
+    const state = { activeSessionId: "chat", cachedFiles: [] };
+    const log = { storage: { warn() {} }, api: { warn() {}, error() {} } };
+    const stubs = {
+        "./logger.js": { log },
+        "./api.js": { apiUrl: (path) => path, getApiBase: () => "", apiJson: async () => ({ features: {} }) },
+        "./memory_panel.js": { initMemoryPanel() {}, refreshMemoryPanel() {} },
+        "./util.js": { formatBytes() {}, isHtmlFileName() {} },
+        "./files_db.js": { saveFileToDB() {}, deleteFileFromDB() {} },
+        "./state.js": { state, getActiveSession: () => ({ id: "chat" }) },
+        "./file_peek.js": { openFilePeek() {} },
+        "./explorer.js": { renderExplorerTree() {}, syncAllFileViews() {}, startNewEmptyFileFlow() {} },
+        "./chat_view.js": { appendSystemMessage() {}, renderActiveSessionChat() {} },
+        "./sessions.js": { updateContextMeter() {} },
+        "./composer.js": { setBusyState() {} },
+        "./run_state.js": { runningSessions: new Set(), generationNotices: new Map() },
+        "./chat_api.js": { sendChat: async (body) => sent.push(body), stopChat() {} },
+        "./chat_sync.js": { flushSessions: async () => {} },
+        "./tool_bridge.js": { takeStageTouched() {} },
+        "./tools/llama.js": { schemas: [], handlers: {} },
+        "./tools/sandbox.js": { schemas: [], handlers: {} },
+        "./tools/window.js": { schemas: [], handlers: {}, renderStage() {} }
+    };
+    const synthetic = new Map();
+    function link(specifier) {
+        if (modules.has(specifier)) return modules.get(specifier);
+        if (!synthetic.has(specifier)) {
+            const values = stubs[specifier];
+            assert.ok(values, `Unexpected import ${specifier}`);
+            synthetic.set(specifier, new vm.SyntheticModule(Object.keys(values), function () {
+                for (const [name, value] of Object.entries(values)) this.setExport(name, value);
+            }, { context }));
+        }
+        return synthetic.get(specifier);
+    }
+    for (const module of modules.values()) {
+        if (module.status === "unlinked") await module.link(link);
+        if (module.status === "linked") await module.evaluate();
+    }
+    const registry = modules.get("./tool_registry.js").namespace;
+    await registry.loadServerFeatures();
+    return {
+        stored, elements, sent, registry, state,
+        settings: modules.get("./settings.js").namespace,
+        modal: modules.get("./settings_modal.js").namespace,
+        agent: modules.get("./agent_loop.js").namespace
+    };
+}
+
+test("custom system instructions persist and are appended to new chat requests", async () => {
+    const app = await setup();
+    const original = app.registry.getSystemPrompt();
+    await app.modal.openSettingsModal();
+    assert.equal(app.elements.get("cfg-system-message").value, "");
+    app.state.lastExactTokens = 100;
+    app.elements.get("cfg-system-message").value = "Answer in Spanish.\nKeep examples short.";
+    app.modal.saveSettingsFromModal();
+    assert.equal(app.state.lastExactTokens, null);
+    assert.equal(app.settings.getSettings().systemMessage, "Answer in Spanish.\nKeep examples short.");
+    await app.agent.processUserMessage("hello");
+    assert.equal(app.sent[0].system_prompt,
+        `${original}\n\nUSER SYSTEM INSTRUCTIONS:\nAnswer in Spanish.\nKeep examples short.`);
+
+    const reloaded = await setup(app.stored);
+    await reloaded.modal.openSettingsModal();
+    assert.equal(reloaded.elements.get("cfg-system-message").value, "Answer in Spanish.\nKeep examples short.");
+    reloaded.elements.get("cfg-system-message").value = "";
+    reloaded.modal.saveSettingsFromModal();
+    await reloaded.agent.processUserMessage("next");
+    assert.equal(reloaded.sent[0].system_prompt, original);
+    assert.equal(app.sent[0].system_prompt.includes("Answer in Spanish."), true);
+});
+
+test("missing, invalid, and whitespace-only instructions leave the built-in prompt unchanged", async () => {
+    const app = await setup();
+    const original = app.registry.getSystemPrompt();
+    app.settings.saveSettings({ systemMessage: 123 });
+    assert.equal(app.settings.getSettings().systemMessage, "");
+    app.settings.saveSettings({ systemMessage: "  \n " });
+    await app.agent.processUserMessage("hello");
+    assert.equal(app.sent[0].system_prompt, original);
+});

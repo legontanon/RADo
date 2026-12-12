@@ -102,6 +102,7 @@ The agent loop runs in the server (`tools/chats.py`), not in the browser. The se
 - **Stopping:** the loop ends when the model stops calling tools, when you press Stop, or when the turn limit or the repeated-call guard trips. A reload does not stop it. A stop also cuts the model stream and records a result for any tool call that did not finish, so the history stays valid.
 - **After a server restart:** tool calls that never got a result are given an "interrupted" result, so the chat can be continued. A run that was in progress is not resumed.
 - **Chat endpoint setting:** the "Chat Completions URL" setting no longer affects chats; the server always calls `--llama-url`.
+- **Additional system instructions:** Storage & Settings can append browser-local instructions to RADo's built-in system prompt for new browser-started responses. They do not affect scheduled runs or responses already in progress.
 - **Migration:** chats that older versions kept in the browser's localStorage are uploaded to the server on first load, then removed from localStorage.
 
 ## LLM memory

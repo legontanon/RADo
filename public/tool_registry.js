@@ -21,7 +21,9 @@ let toolHandlers = {};
 let systemPrompt = "";
 
 export const getTools = () => tools;
-export const getSystemPrompt = () => systemPrompt;
+export const getSystemPrompt = (customInstructions = "") => customInstructions.trim()
+    ? `${systemPrompt}\n\nUSER SYSTEM INSTRUCTIONS:\n${customInstructions}`
+    : systemPrompt;
 export const getToolHandler = (name) => toolHandlers[name];
 
 // Exposes only the tool modules whose server feature is enabled (a module without `feature` is always exposed).

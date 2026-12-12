@@ -30,6 +30,7 @@ export function getSettings() {
             ? Number(saved.ctxLimit)
             : 32768,
         maxToolOutput: getMaxToolOutput(),
+        systemMessage: typeof saved.systemMessage === "string" ? saved.systemMessage : "",
         sampling: Object.fromEntries(
             SAMPLER_FIELDS
                 .filter((k) => saved[k] !== undefined && saved[k] !== null && saved[k] !== "" && Number.isFinite(Number(saved[k])))

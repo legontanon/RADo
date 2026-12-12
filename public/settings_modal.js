@@ -17,6 +17,7 @@ const cfgModel = document.getElementById("cfg-model");
 const cfgCtx = document.getElementById("cfg-ctx");
 const cfgMaxTurns = document.getElementById("cfg-max-turns");
 const cfgMaxToolOutput = document.getElementById("cfg-max-tool-output");
+const cfgSystemMessage = document.getElementById("cfg-system-message");
 const samplerInputs = Object.fromEntries(SAMPLER_FIELDS.map((k) => [k, document.getElementById(`cfg-${k.replaceAll("_", "-")}`)]));
 const settingsMsg = document.getElementById("settings-msg");
 const modalFileList = document.getElementById("modal-file-list");
@@ -129,6 +130,7 @@ export async function openSettingsModal() {
     cfgCtx.value = String(cfg.ctxLimit);
     cfgMaxTurns.value = String(cfg.maxTurns);
     cfgMaxToolOutput.value = String(cfg.maxToolOutput);
+    cfgSystemMessage.value = cfg.systemMessage;
     for (const k of SAMPLER_FIELDS) samplerInputs[k].value = cfg.sampling[k] ?? "";
     settingsMsg.textContent = "";
     settingsModal.classList.remove("hidden");
@@ -162,14 +164,17 @@ export function saveSettingsFromModal() {
         }
         sampling[k] = Number(raw);
     }
+    const systemMessageChanged = cfgSystemMessage.value !== getSettings().systemMessage;
     saveSettings({
         ...sampling,
         endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
         model: cfgModel.value.trim() || "local-rado",
         ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768),
         maxTurns,
-        maxToolOutput
+        maxToolOutput,
+        systemMessage: cfgSystemMessage.value
     });
+    if (systemMessageChanged) state.lastExactTokens = null;
     updateContextMeter();
     settingsMsg.style.color = "var(--green)";
     settingsMsg.textContent = "Saved.";

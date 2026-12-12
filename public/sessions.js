@@ -133,7 +133,7 @@ export async function importLlamaChats() {
 }
 
 function estimateSessionTokens(sess) {
-    let chars = getSystemPrompt().length + (sess.systemPrompt?.length || 0) + 1200;
+    let chars = getSystemPrompt(getSettings().systemMessage).length + (sess.systemPrompt?.length || 0) + 1200;
     for (const m of sess.messages) {
         if (typeof m.content === "string") chars += m.content.length;
         if (Array.isArray(m.tool_calls)) chars += JSON.stringify(m.tool_calls).length;
