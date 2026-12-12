@@ -34,6 +34,7 @@ from tools import llama as tool_llama
 from tools import chats as tool_chats
 from tools import memory as tool_memory
 from tools import trace as tool_trace
+from tools import gdb as tool_gdb
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -47,6 +48,7 @@ CONFIG = {
     "web_timeout": 15,
     "journal_units": ["llama-server"],
     "with_tasks": False,
+    "with_gdb": False,
     "max_tool_output": 16_000,  # default chars of tool output returned inline; larger output goes to outputs/
     "context_max_chars": 92_000,  # ~24-26K tokens; headroom in a 32K window
 }
@@ -56,6 +58,7 @@ TOOL_MODULES = [
     tool_files,
     tool_web,
     tool_sysjournal,
+    tool_gdb,
     tool_tasks,
     tool_scheduler,
     tool_trace,
@@ -360,6 +363,7 @@ def main():
     parser.add_argument("--allow-private-web", action="store_true", help="Allow web_fetch to access local/private IPs")
     parser.add_argument("--journal-units", default="llama-server", help="Comma-separated systemd user units readable via /api/journal (default: llama-server)")
     parser.add_argument("--with-tasks", action="store_true", help="Enable /api/tasks (server-side Python task sandbox). Off by default.")
+    parser.add_argument("--with-gdb", action="store_true", help="Enable read-only GDB core analysis of files on the server host. Off by default.")
     parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
     parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
     parser.add_argument("--chats-dir", default=None, help="Directory for server-side chat sessions, one JSON file each (default: a 'chats' directory next to --workspace, outside the file jail)")
@@ -379,6 +383,7 @@ def main():
     CONFIG["context_max_chars"] = max(0, args.context_max_chars)
     CONFIG["max_tool_output"] = max(0, args.max_tool_output)
     CONFIG["with_tasks"] = args.with_tasks
+    CONFIG["with_gdb"] = args.with_gdb
     tool_trace.init(CONFIG, [n for n, on in (("tools", args.trace_tools), ("tool-args", args.trace_tool_args)) if on])
     CONFIG["chats_dir"] = Path(args.chats_dir).resolve() if args.chats_dir else ws.parent / "chats"
     CONFIG["memory_dir"] = Path(args.memory_dir).resolve() if args.memory_dir else ws.parent
@@ -396,6 +401,7 @@ def main():
         f"  Tool output: {CONFIG['max_tool_output']} chars inline, larger saved to outputs/",
         f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}",
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
+        f"  GDB        : {'enabled' if CONFIG['with_gdb'] else 'disabled (--with-gdb to enable)'}",
         f"  Chats      : {tool_chats.describe()}",
         f"  Memory     : {CONFIG['memory_dir'] / tool_memory.STATE_FILE}",
         f"  Scheduler  : {tool_scheduler.describe()}",

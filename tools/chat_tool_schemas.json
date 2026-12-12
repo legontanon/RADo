@@ -403,6 +403,22 @@
   {
     "type": "function",
     "function": {
+      "name": "gdb_analyze",
+      "description": "Analyze an existing core dump with GDB without running the program. Paths refer to files on the server host. Each call starts a fresh session; supply thread/frame selection before other commands. Only these commands are allowed: info threads, info registers, info frame, info locals, info args, info sharedlibrary, info files, bt or backtrace (optionally followed by full or a positive frame count), thread apply all bt/backtrace (same options), thread NUMBER, and frame NUMBER. Arbitrary expressions and other commands are not supported. Requires --with-gdb.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "core": { "type": "string", "description": "Path to an existing core dump on the server host." },
+          "executable": { "type": "string", "description": "Path to the matching executable on the server host." },
+          "commands": { "type": "array", "items": { "type": "string" }, "description": "1-20 allowlisted GDB commands, executed in order." }
+        },
+        "required": ["core", "executable", "commands"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "trace_control",
       "description": "Lists or switches the server's debug tracepoints at runtime. Traces are logged to the server journal; read them with sysjournal_read. Call with no arguments to list tracepoints and their state; pass `name` and `enabled` to switch one. Switch traces off again when done: they are noisy.",
       "parameters": {

@@ -15,6 +15,7 @@ Only the Python standard library is used. There are no pip dependencies.
 
 - Python 3
 - A running llama-server instance (needed for `/v1/*` chat; the file and web APIs work without it)
+- GDB, if core dump analysis is enabled
 
 ## Quick start
 
@@ -41,6 +42,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--trace-tools` | off | Logs each tool name, description and parameter description in every chat request sent to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
 | `--trace-tool-args` | off | Logs each tool call's raw JSON arguments exactly as llama-server streamed them, before parsing. Use it to tell whether a lost character (e.g. a trailing newline) was already missing upstream. Noisy; for debugging. |
 | `--with-tasks` | off | Enables the `/api/tasks*` endpoints (server-side Python task sandbox). When off, those paths are not served. |
+| `--with-gdb` | off | Enables read-only GDB core analysis for host files via `/api/gdb` and the `gdb_analyze` model tool. |
 
 ## API overview
 
@@ -54,6 +56,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | GET | `/api/files/read` | Read a file by line range (`start_line`, `end_line`) or character range (`offset`, `max_chars`). |
 | GET | `/api/files/raw` | Fetch a file (`download=1` forces an attachment). |
 | GET | `/api/journal` | Read-only `journalctl --user -u <unit>` output. `unit` must be in `--journal-units` (default `llama-server`, 403 otherwise). Also `lines` (1-2000, default 200; newest kept, `total_matches` reports the full count), `since`, `priority` (`emerg`…`debug`), `grep` (Python regex matched against each full output line, max 200 chars), `ignore_case`, and `mode=count` (returns `total`, `by_unit`, and a 5-line `sample`). |
+| POST | `/api/gdb` | Analyze a core dump with GDB when `--with-gdb` is enabled. Body: `{"core": "/path/to/core", "executable": "/path/to/program", "commands": ["info threads", "thread apply all bt"]}`. Requires `X-RADo-Client: 1`. |
 | POST | `/api/files/{upload,write,mkdir,rmdir,patch,sed,append,rename,delete,backup}` | Modify workspace files or directories (`mkdir` body: `{name}`; `rmdir` body: `{name, force}` removes only an empty directory unless `force=true`, which deletes its contents too). `patch` refuses multiple matches unless `replace_all=true`. `sed` applies ordered print/substitute/delete/replace/insert ops (`print` returns numbered lines) and defaults to `dry_run=true` (returns a diff without writing). Requires the `X-RADo-Client: 1` header. |
 | POST | `/api/tasks/run` | Start a Python script in the task sandbox (see Security). Body: `{code, timeout_s}` (`timeout_s` 1-120, default 30). Asynchronous: returns `202` with `{id, status: "running", name}` immediately. Artifacts go to `tasks/<id>/` in the workspace. Requires `X-RADo-Client: 1`. Only with `--with-tasks`. |
 | GET | `/api/tasks` | List task ids, newest first, with `status` (`running` or `finished`). |
@@ -134,8 +137,17 @@ Memory that older versions kept in the browser's localStorage is uploaded on fir
 - **Static files:** `.py` files, dotfiles, and paths outside `--static-dir` are never served.
 - **CORS:** only localhost, `127.0.0.1`, and `::1` origins are allowed. `Origin: null` is rejected.
 - **Task sandbox (guardrail, not a hard boundary):** disabled unless the server is started with `--with-tasks`. `/api/tasks/run` runs each script in a background thread that starts a separate `python -B -E -s` child process with a minimal environment, a 30-120 s wall-clock timeout, CPU, memory (512 MB), file-size, and open-file rlimits, and a 64 KB output cap per stream. An audit hook inside the child restricts file reads and directory listings to the workspace and Python installation, restricts writes to the workspace, and blocks sockets, `ctypes`, and subprocesses. The `rado` helper module gives scripts jailed file read, write, append, patch, and delete, plus read-only `journalctl` for units in `--journal-units`. This does not isolate hostile code or prevent all filesystem metadata access. Scripts run as the server user and can still exploit CPython-level escapes. Use a container or namespace sandbox for untrusted code.
+- **GDB core analysis:** off by default. `--with-gdb` permits the model and API clients to inspect core dumps and executables anywhere the server user can read, outside the workspace jail. Core dumps may contain secrets; outputs can be saved in the workspace or chat history. GDB runs with initialization files, auto-loaded scripts and debuginfod disabled, and only fixed read-only commands are accepted. This is not an OS sandbox: only analyze trusted files, and isolate the server if stronger protection is needed. It does not execute programs or builds.
 
 Files hard-linked into the workspace share their contents with their other paths, even when those paths are outside the workspace. The model can also see saved memory and the contents of journals allowed by `--journal-units`; those are separate from the workspace jail.
+
+Each GDB call starts a fresh session. Pass 1-20 commands, in order: `info threads`,
+`info registers`, `info frame`, `info locals`, `info args`, `info sharedlibrary`,
+`info files`, `bt` or `backtrace` (optionally followed by `full` or a positive frame
+count), `thread apply all bt` or `thread apply all backtrace` (same options),
+`thread NUMBER`, and `frame NUMBER`. Expressions and all other commands are rejected.
+Calls time out after 30 seconds and fail if GDB emits more than 1 MiB. Matching
+executables and debug symbols are needed for useful symbolized results.
 
 ## Scheduler
 

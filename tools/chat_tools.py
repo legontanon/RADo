@@ -15,6 +15,7 @@ import time
 import urllib.parse
 
 from tools import files as tool_files
+from tools import gdb as tool_gdb
 from tools import memory as tool_memory
 from tools import sysjournal as tool_sysjournal
 from tools import tasks as tool_tasks
@@ -284,6 +285,11 @@ def _sysjournal_read(args, ctx):
     return cap_tool_output(header + res["text"], "sysjournal", ctx["config"], ctx["max_output"], ctx["changed"])
 
 
+def _gdb_analyze(args, ctx):
+    res = _call(tool_gdb, "POST", "/api/gdb", ctx["config"], body=args)
+    return cap_tool_output(res["output"], "gdb", ctx["config"], ctx["max_output"], ctx["changed"])
+
+
 def _format_task(res: dict) -> str:
     parts = [
         f"status: {'timed out' if res.get('timed_out') else 'ok' if res.get('ok') else 'failed'}",
@@ -398,6 +404,7 @@ HANDLERS = {
     "web_search": _web_search,
     "web_fetch": _web_fetch,
     "sysjournal_read": _sysjournal_read,
+    "gdb_analyze": _gdb_analyze,
     "trace_control": _trace_control,
     "run_python_task": _run_python_task,
     "get_memory": _get_memory,

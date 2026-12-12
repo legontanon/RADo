@@ -198,9 +198,10 @@ def describe() -> str:
 # Session helpers
 # -----------------------------------------------------------------------------
 def native_tool_schemas(config: dict) -> list[dict]:
-    """Schemas of the tools the server runs itself; the task sandbox is offered only with --with-tasks."""
+    """Schemas of server tools, excluding tools disabled in the server configuration."""
     schemas = json.loads(SCHEMAS_FILE.read_text(encoding="utf-8"))
-    return [t for t in schemas if t["function"]["name"] != TASKS_TOOL or config.get("with_tasks")]
+    flags = {TASKS_TOOL: "with_tasks", "gdb_analyze": "with_gdb"}
+    return [t for t in schemas if t["function"]["name"] not in flags or config.get(flags[t["function"]["name"]])]
 
 
 def _now_ms() -> int:
