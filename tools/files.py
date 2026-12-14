@@ -73,6 +73,41 @@ def list_workspace_directories(workspace: Path) -> list[str]:
     return sorted(directories)
 
 
+SUGGEST_CUTOFF = 0.6
+
+
+def closest_names(name: str, candidates: list[str], limit: int = 3) -> list[str]:
+    """Existing names most similar to `name`, best first. Case is ignored, and a matching
+    basename counts even when the directory part is wrong or missing."""
+    wanted = str(name).strip().replace("\\", "/").casefold()
+    full = difflib.SequenceMatcher(b=wanted, autojunk=False)
+    base = difflib.SequenceMatcher(b=wanted.rsplit("/", 1)[-1], autojunk=False)
+    scored = []
+    for cand in candidates:
+        low = cand.casefold()
+        full.set_seq1(low)
+        base.set_seq1(low.rsplit("/", 1)[-1])
+        score = max(
+            m.ratio() if m.real_quick_ratio() >= SUGGEST_CUTOFF and m.quick_ratio() >= SUGGEST_CUTOFF else 0.0
+            for m in (full, base)
+        )
+        if score >= SUGGEST_CUTOFF:
+            scored.append((score, cand))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [cand for _, cand in scored[:limit]]
+
+
+def not_found(workspace: Path, name: str, kind: str = "File") -> str:
+    """Not-found error text that names the closest existing paths, so a wrong name can be corrected in one step."""
+    if kind == "Directory":
+        existing = list_workspace_directories(workspace)
+    else:
+        existing = [item["name"] for item in list_workspace_files(workspace)]
+    close = closest_names(name, existing)
+    hint = " Did you mean: " + ", ".join(f"'{c}'" for c in close) + "?" if close else ""
+    return f"{kind} '{name}' not found.{hint}"
+
+
 # =============================================================================
 # AUTONOMOUS ROUTE DISPATCH (called by middleman.py)
 # =============================================================================
@@ -223,7 +258,7 @@ def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
 
         target = resolve_jailed_path(ws, name)
         if not target.exists():
-            handler.send_json(404, {"error": f"File '{name}' not found."})
+            handler.send_json(404, {"error": not_found(ws, name)})
             return True
 
         text = target.read_text(encoding="utf-8", errors="replace")
@@ -268,7 +303,7 @@ def handle_get(handler, path: str, query_str: str, config: dict) -> bool:
         download = (qs.get("download") or ["0"])[0] in ("1", "true", "yes")
         target = resolve_jailed_path(ws, name)
         if not target.exists():
-            handler.send_json(404, {"error": f"File '{name}' not found."})
+            handler.send_json(404, {"error": not_found(ws, name)})
             return True
         data = target.read_bytes()
         handler.send_response(200)
@@ -348,7 +383,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
             raise ValueError("`replace` must be a string.")
         target = resolve_jailed_path(ws, name)
         if not target.exists():
-            raise FileNotFoundError(f"File '{name}' not found.")
+            raise FileNotFoundError(not_found(ws, name))
         orig = target.read_text(encoding="utf-8", errors="replace")
         count = orig.count(find)
         if count == 0:
@@ -375,7 +410,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
             raise ValueError("`ops` must be a non-empty list.")
         target = resolve_jailed_path(ws, name)
         if not target.exists():
-            raise FileNotFoundError(f"File '{name}' not found.")
+            raise FileNotFoundError(not_found(ws, name))
         orig = target.read_text(encoding="utf-8", errors="replace")
         updated, printed = apply_sed_ops(orig, ops)
         changed = updated != orig
@@ -428,7 +463,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         src = resolve_jailed_path(ws, old_name)
         dst = resolve_jailed_path(ws, new_name)
         if not src.exists():
-            raise FileNotFoundError(f"File '{old_name}' not found.")
+            raise FileNotFoundError(not_found(ws, old_name))
         if dst.exists() and dst != src:
             raise ValueError(f"Target file '{new_name}' already exists.")
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -447,7 +482,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         name = body.get("name", "")
         target = resolve_jailed_path(ws, name)
         if not target.exists():
-            raise FileNotFoundError(f"File '{name}' not found.")
+            raise FileNotFoundError(not_found(ws, name))
         target.unlink()
         handler.send_json(200, {"deleted": rel_posix(ws, target)})
         return True
@@ -458,7 +493,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         force = bool(body.get("force", False))
         target = resolve_jailed_path(ws, name, allow_dir=True)
         if not target.exists():
-            raise FileNotFoundError(f"Directory '{name}' not found.")
+            raise FileNotFoundError(not_found(ws, name, "Directory"))
         if not target.is_dir():
             raise ValueError(f"'{name}' is not a directory.")
         rel = rel_posix(ws, target)
@@ -478,7 +513,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
         label = str(body.get("label", "") or "").strip()
         src = resolve_jailed_path(ws, name)
         if not src.exists():
-            raise FileNotFoundError(f"File '{name}' not found.")
+            raise FileNotFoundError(not_found(ws, name))
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         clean_label = re.sub(r"[^a-zA-Z0-9_-]+", "_", label).strip("_")
         suffix = f"_{clean_label}" if clean_label else ""

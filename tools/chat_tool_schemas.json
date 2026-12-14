@@ -302,7 +302,7 @@
     "type": "function",
     "function": {
       "name": "web_search",
-      "description": "Searches the web via DuckDuckGo through the Python middleman.",
+      "description": "Searches the web via DuckDuckGo through the Python middleman. Output over the inline limit is saved to `outputs/web_search--<query>.txt` (each run of characters other than letters, digits, `.`, `_` and `-` becomes `-`); the same query always uses the same file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -324,7 +324,7 @@
     "type": "function",
     "function": {
       "name": "web_fetch",
-      "description": "Fetches a public HTTP/HTTPS URL via the Python middleman and extracts readable text and links.",
+      "description": "Fetches a public HTTP/HTTPS URL via the Python middleman and extracts readable text and links. Output over the inline limit is saved to a file named after the URL without its scheme, e.g. `https://example.com/docs/a.html` gives `outputs/web_fetch--example.com-docs-a.html.txt` (each run of characters other than letters, digits, `.`, `_` and `-` becomes `-`; `-raw` is added when `raw` is true). The same URL always uses the same file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -350,7 +350,7 @@
     "type": "function",
     "function": {
       "name": "sysjournal_read",
-      "description": "Reads recent systemd user journal entries for a unit (read-only). Supports a minimum severity with `priority` and Python-regex matching with `grep`; combine them to narrow diagnostic output.",
+      "description": "Reads recent systemd user journal entries for a unit (read-only). Supports a minimum severity with `priority` and Python-regex matching with `grep`; combine them to narrow diagnostic output. Output over the inline limit is saved to `outputs/sysjournal_read--<unit>.txt`; `since`, `priority` and `grep` (then `i` for ignore_case) are added in that order when given, e.g. `outputs/sysjournal_read--rado-warning-CUDA-OOM.txt` (each run of characters other than letters, digits, `.`, `_` and `-` becomes `-`). The same filters always use the same file.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -404,7 +404,7 @@
     "type": "function",
     "function": {
       "name": "gdb_analyze",
-      "description": "Analyze an existing core dump with GDB without running the program. Paths refer to files on the server host. Each call starts a fresh session; supply thread/frame selection before other commands. Only these commands are allowed: info threads, info registers, info frame, info locals, info args, info sharedlibrary, info files, bt or backtrace (optionally followed by full or a positive frame count), thread apply all bt/backtrace (same options), thread NUMBER, and frame NUMBER. Arbitrary expressions and other commands are not supported. Requires --with-gdb.",
+      "description": "Analyze an existing core dump with GDB without running the program. Paths refer to files on the server host. Each call starts a fresh session; supply thread/frame selection before other commands. Only these commands are allowed: info threads, info registers, info frame, info locals, info args, info sharedlibrary, info files, bt or backtrace (optionally followed by full or a positive frame count), thread apply all bt/backtrace (same options), thread NUMBER, and frame NUMBER. Arbitrary expressions and other commands are not supported. Output over the inline limit is saved to `outputs/gdb_analyze--<core file name>-<commands>.txt` (each run of characters other than letters, digits, `.`, `_` and `-` becomes `-`). Requires --with-gdb.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -440,10 +440,14 @@
     "type": "function",
     "function": {
       "name": "run_python_task",
-      "description": "Runs a Python 3 script in the server-side sandbox (isolated interpreter, workspace-jailed file access, read-only journal via the `rado` helper module) and returns its stdout, stderr and exit code. Requires the server to be started with --with-tasks.",
+      "description": "Runs a named Python 3 script in the server-side sandbox (isolated interpreter, workspace-jailed file access, read-only journal via the `rado` helper module) and returns its stdout, stderr and exit code. The latest run's files are in `tasks/<name>/` (`script.py`, `stdout.txt`, `stderr.txt`, `result.json`). Running the same name again moves them to `tasks/<name>/previous/1/`, with earlier runs shifting to `previous/2/` and so on; the 4 most recent earlier runs are kept. A name that is still running cannot be started again. Output over the inline limit is saved to `outputs/run_python_task--<name>.txt`. Requires the server to be started with --with-tasks.",
       "parameters": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string",
+            "description": "Short name for the task, e.g. `parse-logs`: letters, digits, `.`, `_` and `-`, at most 64 characters (anything else becomes `-`). Reuse the name to rerun the same task; pick a new one for a different task."
+          },
           "code": {
             "type": "string",
             "description": "Complete Python source to execute. Print results to stdout."
@@ -454,6 +458,7 @@
           }
         },
         "required": [
+          "name",
           "code"
         ]
       }

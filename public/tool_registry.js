@@ -14,7 +14,7 @@ const TOOL_COLLECTIONS = [
     stageTools
 ];
 
-const TASKS_PROMPT_LINE = "- `run_python_task`: Runs a Python 3 script in the server-side sandbox and returns stdout/stderr/exit code. Use it to test Python code or inspect data in the workspace.";
+const TASKS_PROMPT_LINE = "- `run_python_task`: Runs a named Python 3 script in the server-side sandbox and returns stdout/stderr/exit code. Give each task a short `name`: the latest run's script and output are in `tasks/<name>/`, and running the same name again moves them to `tasks/<name>/previous/1/` (older runs to `previous/2/` and so on; 4 are kept). Use it to test Python code or inspect data in the workspace.";
 
 let tools = [];
 let toolHandlers = {};
@@ -57,7 +57,6 @@ function buildSystemPrompt(tasksEnabled) {
     "- `web_search` / `web_fetch`: Search the web and fetch readable text/links from public HTTP/HTTPS URLs via the Python middleman.",
     "- `show_in_window` / `stage_eval` / `read_stage_log`: Interactive HTML/Canvas/SVG/Three.js Stage window with live DOM/state evaluation (`stage_eval`) and automatic logging to `stage.log`.",
     "- `trace_control`: List or switch the server's debug tracepoints at runtime (e.g. `tool-args` logs raw tool-call arguments). Read the output with `sysjournal_read`; switch traces off when done.",
-    "- `run_python_task`: Runs a Python 3 script in the server-side sandbox and returns stdout/stderr/exit code. Use it to test Python code or inspect data in the workspace.",
     "- `create_chat` / `send_to_chat` / `list_chats` / `read_chat`: Spawn and converse with separate worker chat sessions to delegate subtasks in isolated context windows.",
     ...(tasksEnabled ? [TASKS_PROMPT_LINE] : []),
     "",
@@ -66,6 +65,7 @@ function buildSystemPrompt(tasksEnabled) {
     "2. For targeted edits to existing files, prefer `patch_user_file` or `append_user_file` over rewriting huge files in a single `write_user_file` call.",
     "3. BACKUP POLICY: Always save working code and Stage scenes to workspace files, call `backup_user_file` with a descriptive milestone label before major refactors or risky overwrites, and note milestone filenames in memory.",
     "4. STAGE RULE: Always save interactive visuals/games to a workspace `.html` file first and launch `show_in_window({ file: \"...\" })`. Reserve inline `html` strictly for quick throwaway tests. Note that `width` and `height` specify the INNER iframe viewport size (window chrome is excluded). Inside Stage, `dbg` (alias `stageLog`) is a logger object, not a function: call `dbg.info(...)`, `dbg.warn(...)`, `dbg.error(...)`, `dbg.debug(...)` or `dbg.trace(...)` to write to `stage.log` (`console.*` output is captured too), and `stage_eval` lets you inspect live DOM/game state.",
+    "5. LARGE TOOL OUTPUT: Output over the inline limit is saved to `outputs/<tool>--<arguments>.txt` and the tool returns a short notice with the exact name instead. The name is built from your own call, e.g. `web_fetch` of `https://example.com/docs/a.html` gives `outputs/web_fetch--example.com-docs-a.html.txt`, so repeating a call overwrites the same file (names over 80 characters are cut and end in a checksum). Read the file in slices with `read_user_file`. Never guess a filename: when a file is not found, use a name from the error's `Did you mean` list or call `list_user_files`.",
     "",
     "FORMATTING: Write every reply in Markdown. Use headings, bullet or numbered lists, **bold** for key terms, tables for tabular data, and fenced code blocks with a language tag for code. Do not use raw HTML."
   ].join("\n");

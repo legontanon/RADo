@@ -257,8 +257,7 @@ export async function renderStage(opts = {}) {
     let title = opts.title || opts.file || "Stage";
 
     if (opts.file) {
-        const rec = await getFileByName(String(opts.file).trim());
-        if (!rec) throw new Error(`Stage file "${opts.file}" not found in workspace.`);
+        const rec = await getFileByName(String(opts.file).trim(), { required: true });
         html = await rec.blob.text();
         title = opts.title || rec.name;
     }

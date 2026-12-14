@@ -7,6 +7,7 @@ const modal = document.getElementById("tasks-modal");
 const disabledBox = document.getElementById("tasks-disabled");
 const enabledBox = document.getElementById("tasks-enabled");
 const codeInput = document.getElementById("task-code");
+const nameInput = document.getElementById("task-name");
 const timeoutInput = document.getElementById("task-timeout");
 const runBtn = document.getElementById("btn-run-task");
 const msg = document.getElementById("task-msg");
@@ -95,7 +96,7 @@ async function runTask() {
         const started = await apiJson("/api/tasks/run", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code, timeout_s }),
+            body: JSON.stringify({ name: nameInput.value.trim() || undefined, code, timeout_s }),
         });
         setMsg(`Started ${started.id}`);
         await loadList();

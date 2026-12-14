@@ -21,9 +21,14 @@ export function watchWorkspaceFiles(onChange) {
     return source;
 }
 
-export async function getFileByName(name) {
+// Resolves to null for a missing file, or with `required` throws the server's error, which names the closest existing files.
+export async function getFileByName(name, { required = false } = {}) {
     const res = await fetch(apiUrl(`/api/files/raw?name=${encodeURIComponent(name)}`));
-    if (res.status === 404) return null;
+    if (res.status === 404) {
+        if (!required) return null;
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || `File '${name}' not found.`);
+    }
     if (!res.ok) {
         const msg = await res.text().catch(() => res.statusText);
         throw new Error(`Failed reading "${name}": ${msg}`);

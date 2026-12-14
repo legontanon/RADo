@@ -234,6 +234,8 @@
                     <textarea id="task-code" rows="10" style="font-family:var(--mono);font-size:12px;"></textarea>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;">
+                    <label for="task-name" style="font-size:12px;color:var(--muted);">Name</label>
+                    <input id="task-name" type="text" maxlength="64" placeholder="e.g. parse-logs" style="flex:1;min-width:0;">
                     <label for="task-timeout" style="font-size:12px;color:var(--muted);">Timeout (s)</label>
                     <input id="task-timeout" type="number" min="1" max="120" value="30" style="width:90px;">
                     <button id="btn-run-task">Run</button>

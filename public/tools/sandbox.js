@@ -14,13 +14,11 @@ async function handleSandboxFsRpc(op, payload = {}) {
             return files.some((f) => f.name === String(payload.name || "").trim());
         }
         case "read": {
-            const rec = await getFileByName(String(payload.name || "").trim());
-            if (!rec) throw new Error(`File '${payload.name}' not found.`);
+            const rec = await getFileByName(String(payload.name || "").trim(), { required: true });
             return await rec.blob.text();
         }
         case "readBytes": {
-            const rec = await getFileByName(String(payload.name || "").trim());
-            if (!rec) throw new Error(`File '${payload.name}' not found.`);
+            const rec = await getFileByName(String(payload.name || "").trim(), { required: true });
             const buf = await rec.blob.arrayBuffer();
             return new Uint8Array(buf);
         }
@@ -295,7 +293,7 @@ export const schemas = [
         type: "function",
         function: {
             name: "execute_js",
-            description: "Executes JavaScript code in a network-isolated browser sandbox (no DOM/localStorage/fetch access) with an async `fs` API to read/write/transform jailed workspace files directly without clogging chat context. Available `fs` methods: `fs.list()`, `fs.exists(name)`, `fs.read(name)`, `fs.readBytes(name)`, `fs.write(name, content, type?)`, `fs.writeBytes(name, uint8Array, type?)`, `fs.append(name, content)`, `fs.patch(name, find, replace, replaceAll?)`, `fs.transform(name, fn, outName?)`, `fs.rename(oldName, newName)`, `fs.delete(name)`, `fs.backup(name, label?)`. Supports async/await and return statements.",
+            description: "Executes JavaScript code in a network-isolated browser sandbox (no DOM/localStorage/fetch access) with an async `fs` API to read/write/transform jailed workspace files directly without clogging chat context. Available `fs` methods: `fs.list()`, `fs.exists(name)`, `fs.read(name)`, `fs.readBytes(name)`, `fs.write(name, content, type?)`, `fs.writeBytes(name, uint8Array, type?)`, `fs.append(name, content)`, `fs.patch(name, find, replace, replaceAll?)`, `fs.transform(name, fn, outName?)`, `fs.rename(oldName, newName)`, `fs.delete(name)`, `fs.backup(name, label?)`. Supports async/await and return statements. Output over the inline limit is saved to `outputs/execute_js--<checksum of the code>.txt`, so the same code always uses the same file; the result gives the exact name.",
             parameters: {
                 type: "object",
                 properties: {
@@ -315,6 +313,6 @@ export const handlers = {
         const parts = [];
         if (res.logs?.length) parts.push("Logs:\n" + res.logs.join("\n"));
         parts.push(res.success ? `Result: ${res.result}` : `Error: ${res.error}`);
-        return await capToolOutput(parts.join("\n\n"), "execute_js");
+        return await capToolOutput(parts.join("\n\n"), "execute_js", args.code);
     }
 };

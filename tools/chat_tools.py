@@ -6,13 +6,12 @@ HTTP handler, so path jailing, SSRF checks and validation are exactly what a bro
 Result text matches what the browser-side handlers used to return.
 """
 
-import datetime
 import json
-import random
-import string
+import re
 import threading
 import time
 import urllib.parse
+import zlib
 
 from tools import files as tool_files
 from tools import gdb as tool_gdb
@@ -89,13 +88,31 @@ def _drop_none(d: dict) -> dict:
     return {k: v for k, v in d.items() if v is not None}
 
 
-def cap_tool_output(text: str, label: str, config: dict, limit: int, changed: list | None = None) -> str:
-    """Keeps large tool output out of the chat context: over the limit it is saved under outputs/."""
+SPILL_SLUG_MAX = 80
+
+
+def _crc(text: str) -> str:
+    return f"{zlib.crc32(text.encode('utf-8', 'replace')):08x}"
+
+
+def spill_name(tool: str, *parts) -> str:
+    """Workspace path for a tool's oversized output, derived from the arguments of the call.
+
+    The same call always maps to the same file, so repeating it gives an identical result and a
+    name the model remembers, or rebuilds from its own arguments, stays valid.
+    """
+    key = "-".join(str(p) for p in parts if p)
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", key).strip("-")
+    if len(slug) > SPILL_SLUG_MAX or not slug:
+        # A cut slug can match another call's; the checksum of the whole key keeps them apart.
+        slug = f"{slug[:SPILL_SLUG_MAX].rstrip('-')}-{_crc(key)}".lstrip("-")
+    return f"outputs/{tool}--{slug}.txt"
+
+
+def cap_tool_output(text: str, name: str, config: dict, limit: int, changed: list | None = None) -> str:
+    """Keeps large tool output out of the chat context: over the limit it is saved as `name` (see spill_name)."""
     if len(text) <= limit:
         return text
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
-    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=4))
-    name = f"outputs/{label}_{stamp}_{suffix}.txt"
     lines = len(text.split("\n"))
     try:
         rec = _call(tool_files, "POST", "/api/files/write", config, body={"name": name, "content": text, "type": "text/plain"})
@@ -255,7 +272,7 @@ def _web_search(args, ctx):
     if not res.get("results"):
         return f"No results found for \"{res.get('query')}\"."
     text = "\n\n".join(f"{i}. {r['title']}\n   {r['url']}\n   {r['snippet']}" for i, r in enumerate(res["results"], 1))
-    return cap_tool_output(text, "web_search", ctx["config"], ctx["max_output"], ctx["changed"])
+    return cap_tool_output(text, spill_name("web_search", args.get("query")), ctx["config"], ctx["max_output"], ctx["changed"])
 
 
 def _web_fetch(args, ctx):
@@ -264,7 +281,9 @@ def _web_fetch(args, ctx):
     links = res.get("links") or []
     links_text = "\n\nLinks:\n" + "\n".join(f"- {l.get('text') or l.get('url')}: {l.get('url')}" for l in links[:15]) if links else ""
     text = f"URL: {res.get('url')} (HTTP {res.get('status')})\nTitle: {res.get('title') or '(none)'}\n\n{res.get('content') or ''}{links_text}"
-    return cap_tool_output(text, "web_fetch", ctx["config"], ctx["max_output"], ctx["changed"])
+    target = re.sub(r"^[a-z][a-z0-9+.-]*://", "", str(args.get("url") or "").strip(), flags=re.IGNORECASE)
+    name = spill_name("web_fetch", target, "raw" if args.get("raw") else "")
+    return cap_tool_output(text, name, ctx["config"], ctx["max_output"], ctx["changed"])
 
 
 def _sysjournal_read(args, ctx):
@@ -282,12 +301,16 @@ def _sysjournal_read(args, ctx):
     if not (res.get("text") or "").strip():
         return f"No matching journal entries for unit {res.get('unit')}."
     header = f"[showing last {res['lines']} of {res['total_matches']} matches]\n" if res.get("truncated") else ""
-    return cap_tool_output(header + res["text"], "sysjournal", ctx["config"], ctx["max_output"], ctx["changed"])
+    name = spill_name("sysjournal_read", res.get("unit"), args.get("since"), args.get("priority"), args.get("grep"),
+                      "i" if args.get("grep") and args.get("ignore_case") else "")
+    return cap_tool_output(header + res["text"], name, ctx["config"], ctx["max_output"], ctx["changed"])
 
 
 def _gdb_analyze(args, ctx):
     res = _call(tool_gdb, "POST", "/api/gdb", ctx["config"], body=args)
-    return cap_tool_output(res["output"], "gdb", ctx["config"], ctx["max_output"], ctx["changed"])
+    core = str(args.get("core") or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = spill_name("gdb_analyze", core, *(args.get("commands") or []))
+    return cap_tool_output(res["output"], name, ctx["config"], ctx["max_output"], ctx["changed"])
 
 
 def _format_task(res: dict) -> str:
@@ -309,8 +332,9 @@ def _run_python_task(args, ctx):
     config = ctx["config"]
     if not config.get("with_tasks"):
         raise ToolError("The task sandbox is disabled (start the server with --with-tasks).")
-    started = _call(tool_tasks, "POST", "/api/tasks/run", config, body=_drop_none({"code": args.get("code"), "timeout_s": args.get("timeout_s") or None}))
-    task_id = started["id"]
+    started = _call(tool_tasks, "POST", "/api/tasks/run", config,
+                    body=_drop_none({"name": args.get("name"), "code": args.get("code"), "timeout_s": args.get("timeout_s") or None}))
+    task_id, task_dir = started["id"], started["dir"]
     deadline = time.monotonic() + ((args.get("timeout_s") or 30) + 15)
     stop: threading.Event = ctx["stop"]
     while time.monotonic() < deadline:
@@ -318,8 +342,10 @@ def _run_python_task(args, ctx):
             raise StopRequested()
         res = _call(tool_tasks, "GET", "/api/tasks/result", config, query=urllib.parse.urlencode({"id": task_id}))
         if res.get("status") != "running":
-            return cap_tool_output(f"task {task_id}\n" + _format_task(res), "python_task", config, ctx["max_output"], ctx["changed"])
-    return f"task {task_id} is still running. Check later with the Tasks panel (id: {task_id})."
+            text = f"task {task_id} (files in {task_dir}/)\n" + _format_task(res)
+            return cap_tool_output(text, spill_name("run_python_task", task_id), config, ctx["max_output"], ctx["changed"])
+    return (f"task {task_id} is still running. Its output is being written to {task_dir}/stdout.txt and "
+            f"{task_dir}/stderr.txt; {task_dir}/result.json appears when it finishes.")
 
 
 def _trace_control(args, ctx):

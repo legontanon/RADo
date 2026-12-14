@@ -3,11 +3,20 @@ import { getMaxToolOutput } from "./settings.js";
 import { writeTextFileToDB } from "./files_db.js";
 import { emit } from "./events.js";
 
-export async function capToolOutput(text, label) {
+function crc32Hex(text) {
+    let crc = -1;
+    for (const byte of new TextEncoder().encode(text)) {
+        crc ^= byte;
+        for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+    }
+    return ((crc ^ -1) >>> 0).toString(16).padStart(8, "0");
+}
+
+// `code` is the source the tool ran: the same code always saves to the same file, as spill_name does on the server.
+export async function capToolOutput(text, tool, code) {
     const limit = getMaxToolOutput();
     if (text.length <= limit) return text;
-    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
-    const name = `outputs/${label}_${stamp}_${Math.random().toString(36).slice(2, 6)}.txt`;
+    const name = `outputs/${tool}--${crc32Hex(String(code ?? ""))}.txt`;
     const lines = text.split("\n").length;
     try {
         const rec = await writeTextFileToDB(name, text, "text/plain");
