@@ -5,6 +5,7 @@ Run: python3 -m unittest tests.test_server_chats   (from the repository root)
 """
 import http.client
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -41,6 +42,7 @@ class FakeLlama:
     def __init__(self):
         self.script: list[list] = []
         self.requests: list[dict] = []
+        self.auth_headers: list[str | None] = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -52,6 +54,7 @@ class FakeLlama:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.requests.append(body)
+                outer.auth_headers.append(self.headers.get("Authorization"))
                 parts = outer.script.pop(0) if outer.script else ["(no script)"]
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -78,6 +81,15 @@ class FakeLlama:
                     self.wfile.flush()
                 except OSError:
                     pass
+
+            def do_GET(self):
+                outer.auth_headers.append(self.headers.get("Authorization"))
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
@@ -140,12 +152,16 @@ class ServerCase(unittest.TestCase):
         self.llama.close()
         self.tmp.cleanup()
 
-    def start_server(self):
+    def start_server(self, api_key=None):
         self.port = free_port()
+        env = os.environ.copy()
+        env.pop("RADO_API_KEY", None)
+        if api_key is not None:
+            env["RADO_API_KEY"] = api_key
         self.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "rado.py"), "--port", str(self.port), "--llama-url", f"http://127.0.0.1:{self.llama.port}",
              "--workspace", str(Path(self.tmp.name) / "ws")],
-            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(lambda: self._up(), what="server start")
 
     def stop_server(self):
@@ -209,6 +225,21 @@ class ServerChatTests(ServerCase):
     def test_send_requires_client_header(self):
         status, _ = self.request("POST", "/api/chats/send", {"session": "x", "text": "y"}, client_header=False)
         self.assertEqual(status, 403)
+
+    def test_upstream_api_key_and_reasoning_effort_are_forwarded(self):
+        self.stop_server()
+        self.start_server(api_key="server-secret")
+        sid = self.new_chat()
+        self.llama.script = [["all done"]]
+        self.assertEqual(self.send(sid, reasoning_effort="high")[0], 202)
+        wait_for(self.finished(sid), what="chat run end")
+        self.assertEqual(self.llama.auth_headers[0], "Bearer server-secret")
+        self.assertEqual(self.llama.requests[0]["model"], "m")
+        self.assertEqual(self.llama.requests[0]["reasoning_effort"], "high")
+
+        status, _ = self.request("GET", "/v1/models")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.llama.auth_headers[1], "Bearer server-secret")
 
     def test_server_native_tool_runs_and_chat_persists(self):
         sid = self.new_chat()

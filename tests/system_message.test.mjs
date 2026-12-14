@@ -107,3 +107,21 @@ test("missing, invalid, and whitespace-only instructions leave the built-in prom
     await app.agent.processUserMessage("hello");
     assert.equal(app.sent[0].system_prompt, original);
 });
+
+test("reasoning effort is persisted and sent only when selected", async () => {
+    const app = await setup();
+    await app.modal.openSettingsModal();
+    assert.equal(app.elements.get("cfg-reasoning-effort").value, "");
+    await app.agent.processUserMessage("default");
+    assert.equal("reasoning_effort" in app.sent[0], false);
+
+    app.elements.get("cfg-reasoning-effort").value = "high";
+    app.modal.saveSettingsFromModal();
+    assert.equal(app.settings.getSettings().reasoningEffort, "high");
+    await app.agent.processUserMessage("reasoning");
+    assert.equal(app.sent[1].reasoning_effort, "high");
+
+    const reloaded = await setup(app.stored);
+    await reloaded.modal.openSettingsModal();
+    assert.equal(reloaded.elements.get("cfg-reasoning-effort").value, "high");
+});

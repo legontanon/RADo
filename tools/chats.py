@@ -280,6 +280,8 @@ def log_tool_definitions(tools, emit) -> None:
 def _stream_completion(messages: list, cfg: dict, run: Run) -> dict:
     body = {"model": cfg["model"], "messages": messages, "stream": True,
             "stream_options": {"include_usage": True}, **cfg["sampling"]}
+    if cfg.get("reasoning_effort"):
+        body["reasoning_effort"] = cfg["reasoning_effort"]
     if cfg["tools"]:
         body["tools"] = cfg["tools"]
         body["tool_choice"] = "auto"
@@ -314,8 +316,11 @@ def _stream_completion(messages: list, cfg: dict, run: Run) -> dict:
             conn.connect()
             sock = conn.sock
             run.stop.register(sock)
+            headers = {"Content-Type": "application/json"}
+            if _config.get("api_key"):
+                headers["Authorization"] = f"Bearer {_config['api_key']}"
             conn.request("POST", "/v1/chat/completions", body=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-                         headers={"Content-Type": "application/json"})
+                         headers=headers)
             resp = conn.getresponse()
             if resp.status != 200:
                 raise RuntimeError(f"HTTP {resp.status} {resp.reason}: {resp.read(4000).decode('utf-8', 'replace')}")
@@ -724,6 +729,9 @@ def _build_cfg(body: dict) -> dict:
     sampling = body.get("sampling") or {}
     if not isinstance(sampling, dict):
         raise ValueError("`sampling` must be an object.")
+    reasoning_effort = body.get("reasoning_effort")
+    if reasoning_effort not in (None, "", "low", "medium", "high"):
+        raise ValueError("`reasoning_effort` must be low, medium, or high.")
     clean = {k: sampling[k] for k in SAMPLER_FIELDS
              if isinstance(sampling.get(k), (int, float)) and not isinstance(sampling.get(k), bool)}
     max_output = body.get("max_tool_output")
@@ -734,6 +742,7 @@ def _build_cfg(body: dict) -> dict:
     return {
         "model": model if isinstance(model, str) and model else "local-rado",
         "sampling": clean,
+        "reasoning_effort": reasoning_effort or None,
         "tools": tools,
         "tool_names": {n for n in names if n},
         "max_output": max_output,

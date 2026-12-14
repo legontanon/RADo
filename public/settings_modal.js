@@ -14,6 +14,7 @@ import * as stageTools from "./tools/window.js";
 const settingsModal = document.getElementById("settings-modal");
 const cfgEndpoint = document.getElementById("cfg-endpoint");
 const cfgModel = document.getElementById("cfg-model");
+const cfgReasoningEffort = document.getElementById("cfg-reasoning-effort");
 const cfgCtx = document.getElementById("cfg-ctx");
 const cfgMaxTurns = document.getElementById("cfg-max-turns");
 const cfgMaxToolOutput = document.getElementById("cfg-max-tool-output");
@@ -127,6 +128,7 @@ export async function openSettingsModal() {
     const cfg = getSettings();
     cfgEndpoint.value = cfg.endpoint;
     cfgModel.value = cfg.model;
+    cfgReasoningEffort.value = cfg.reasoningEffort;
     cfgCtx.value = String(cfg.ctxLimit);
     cfgMaxTurns.value = String(cfg.maxTurns);
     cfgMaxToolOutput.value = String(cfg.maxToolOutput);
@@ -169,6 +171,7 @@ export function saveSettingsFromModal() {
         ...sampling,
         endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
         model: cfgModel.value.trim() || "local-rado",
+        reasoningEffort: cfgReasoningEffort.value,
         ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768),
         maxTurns,
         maxToolOutput,

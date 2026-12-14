@@ -17,6 +17,7 @@ import http.client
 import json
 import logging
 import logging.handlers
+import os
 import posixpath
 import sys
 import urllib.parse
@@ -40,6 +41,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 CONFIG = {
     "llama_url": "http://127.0.0.1:9931",
+    "api_key": "",
     "workspace": (Path.home() / ".rado" / "workspace").resolve(),
     "static_dir": SCRIPT_DIR / "public",
     "allow_private_web": False,
@@ -235,6 +237,8 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
             if k.lower() in ("host", "connection", "content-length", "transfer-encoding", "accept-encoding"):
                 continue
             fwd_headers[k] = v
+        if CONFIG["api_key"]:
+            fwd_headers["Authorization"] = f"Bearer {CONFIG['api_key']}"
         if body is not None:
             fwd_headers["Content-Length"] = str(len(body))
 
@@ -376,6 +380,7 @@ def main():
     ws.mkdir(parents=True, exist_ok=True)
 
     CONFIG["llama_url"] = args.llama_url.rstrip("/")
+    CONFIG["api_key"] = os.environ.get("RADO_API_KEY", "")
     CONFIG["workspace"] = ws
     CONFIG["static_dir"] = Path(args.static_dir).resolve()
     CONFIG["allow_private_web"] = args.allow_private_web

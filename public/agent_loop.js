@@ -31,6 +31,7 @@ export async function processUserMessage(text) {
             session: sess.id,
             text,
             model: cfg.model,
+            ...(cfg.reasoningEffort ? { reasoning_effort: cfg.reasoningEffort } : {}),
             sampling: cfg.sampling,
             max_turns: cfg.maxTurns,
             max_tool_output: cfg.maxToolOutput,

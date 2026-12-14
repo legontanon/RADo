@@ -32,6 +32,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--host` | `127.0.0.1` | Address to bind. |
 | `--port` | `8080` | Port to listen on. |
 | `--llama-url` | `http://127.0.0.1:9931` | Base URL of the llama-server that `/v1/*` is proxied to. |
+| `RADO_API_KEY` (environment) | unset | Optional upstream API key. RADo sends it as `Authorization: Bearer …` for server-side chats and `/v1/*` proxy requests. Keep it in the server environment, not browser settings. |
 | `--workspace` | `~/.rado/workspace` | Directory for user files. Created at startup if missing. |
 | `--static-dir` | `public/` | Directory served for the web UI. |
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
@@ -69,7 +70,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | GET | `/api/chats` | Snapshot of all chats: `sessions`, `running` ids, `partials` (text streamed so far by running chats), last `notices`, and the event `seq` to resume from. |
 | GET | `/api/chats/get` | One chat plus its run state. Query: `id`. |
 | GET | `/api/chats/events` | Server-Sent Events for every chat (messages, streamed text, run start/finish, notices, browser-tool requests). Query: `client` (a page id) and `after` (the `seq` from a snapshot). Sends `resync` when the reader fell too far behind; reload the snapshot then. |
-| POST | `/api/chats/send` | Start a run. Body: `{session, text, model, sampling, max_turns, max_tool_output, system_prompt, tools}`. Returns `202`, or `409` if that chat is already running. |
+| POST | `/api/chats/send` | Start a run. Body: `{session, text, model, reasoning_effort?, sampling, max_turns, max_tool_output, system_prompt, tools}`. `reasoning_effort` is optional (`low`, `medium`, or `high`) and may depend on upstream support. Returns `202`, or `409` if that chat is already running. |
 | POST | `/api/chats/stop` | Stop a run. Body: `{session}`. |
 | POST | `/api/chats/{save,delete,import}` | Store, remove or bulk-add chats (`import` skips ids the server already has). Saving a running chat changes only its title. |
 | POST | `/api/chats/tool-result` | The browser's answer to a `tool_request` event. Body: `{call_id, client, result}`. |
@@ -102,6 +103,8 @@ The agent loop runs in the server (`tools/chats.py`), not in the browser. The se
 - **Stopping:** the loop ends when the model stops calling tools, when you press Stop, or when the turn limit or the repeated-call guard trips. A reload does not stop it. A stop also cuts the model stream and records a result for any tool call that did not finish, so the history stays valid.
 - **After a server restart:** tool calls that never got a result are given an "interrupted" result, so the chat can be continued. A run that was in progress is not resumed.
 - **Chat endpoint setting:** the "Chat Completions URL" setting no longer affects chats; the server always calls `--llama-url`.
+- **Upstream API keys:** set `RADO_API_KEY` in the server process environment. It is sent as a Bearer token and is not stored in the browser. When configured, it overrides any incoming `Authorization` header for `/v1/*` proxy requests.
+- **Model and reasoning settings:** Storage & Settings uses the configured model ID and can optionally send `reasoning_effort` (`low`, `medium`, or `high`) with browser-started chats. The upstream provider must support that parameter.
 - **Additional system instructions:** Storage & Settings can append browser-local instructions to RADo's built-in system prompt for new browser-started responses. They do not affect scheduled runs or responses already in progress.
 - **Migration:** chats that older versions kept in the browser's localStorage are uploaded to the server on first load, then removed from localStorage.
 
