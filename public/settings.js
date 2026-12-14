@@ -28,7 +28,7 @@ export function getSettings() {
         maxTurns: Number.isSafeInteger(maxTurns) && maxTurns >= 1 ? maxTurns : 40,
         ctxLimit: Number.isFinite(Number(saved.ctxLimit)) && Number(saved.ctxLimit) >= 1024
             ? Number(saved.ctxLimit)
-            : 32768,
+            : null,
         maxToolOutput: getMaxToolOutput(),
         systemMessage: typeof saved.systemMessage === "string" ? saved.systemMessage : "",
         reasoningEffort: ["low", "medium", "high"].includes(saved.reasoningEffort) ? saved.reasoningEffort : "",

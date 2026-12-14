@@ -52,7 +52,7 @@ CONFIG = {
     "with_tasks": False,
     "with_gdb": False,
     "max_tool_output": 16_000,  # default chars of tool output returned inline; larger output goes to outputs/
-    "context_max_chars": 92_000,  # ~24-26K tokens; headroom in a 32K window
+    "context_max_chars": 0,
 }
 
 # Register autonomous proxy tool collections here
@@ -369,7 +369,7 @@ def main():
     parser.add_argument("--with-tasks", action="store_true", help="Enable /api/tasks (server-side Python task sandbox). Off by default.")
     parser.add_argument("--with-gdb", action="store_true", help="Enable read-only GDB core analysis of files on the server host. Off by default.")
     parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
-    parser.add_argument("--context-max-chars", type=int, default=92_000, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 92000)")
+    parser.add_argument("--context-max-chars", type=int, default=0, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 0)")
     parser.add_argument("--chats-dir", default=None, help="Directory for server-side chat sessions, one JSON file each (default: a 'chats' directory next to --workspace, outside the file jail)")
     parser.add_argument("--memory-dir", default=None, help="Directory for LLM memory: memory.json and memory_audit.jsonl (default: the directory containing --workspace, i.e. ~/.rado, outside the file jail)")
     parser.add_argument("--trace-tools", action="store_true", help="Log every tool name, description and parameter description in each /v1/chat/completions payload forwarded to llama-server (noisy; for debugging)")

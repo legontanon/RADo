@@ -275,6 +275,19 @@ test("settings show and save the loop limit, rejecting invalid values", async ()
     assert.equal(elements.get("settings-msg").textContent, "Saved.");
 });
 
+test("context meter shows usage without a limit or warnings when unset", async () => {
+    const { app, elements, getSettings } = await setup({ ctxLimit: 1024 });
+    const meter = elements.get("ctx-meter");
+    app.updateContextMeter(950);
+    assert.equal(meter.textContent, "ctx 950 / 1k");
+    assert.equal(meter.classList.contains("crit"), true);
+    getSettings().ctxLimit = null;
+    app.updateContextMeter();
+    assert.equal(meter.textContent, "ctx 950");
+    assert.equal(meter.classList.contains("warn"), false);
+    assert.equal(meter.classList.contains("crit"), false);
+});
+
 test("settings tabs switch panels and support arrow-key navigation", async () => {
     const { app, elements } = await setup();
     app.initSettingsModal();

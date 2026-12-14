@@ -37,7 +37,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--static-dir` | `public/` | Directory served for the web UI. |
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
 | `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
-| `--context-max-chars` | `92000` | Character cap for `/v1/chat/completions` payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables pruning. |
+| `--context-max-chars` | `0` | Optional character cap for chat payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables budget-based pruning. |
 | `--chats-dir` | `chats/` next to `--workspace` | Where server-side chats are stored, one JSON file per chat. Kept outside the workspace jail, so the model's file tools cannot reach it. |
 | `--memory-dir` | the directory containing `--workspace` (`~/.rado`) | Where LLM memory is stored: `memory.json` and `memory_audit.jsonl`. Kept outside the workspace jail, so the model's file tools cannot reach it. |
 | `--trace-tools` | off | Logs each tool name, description and parameter description in every chat request sent to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
@@ -105,6 +105,7 @@ The agent loop runs in the server (`tools/chats.py`), not in the browser. The se
 - **Chat endpoint setting:** the "Chat Completions URL" setting no longer affects chats; the server always calls `--llama-url`.
 - **Upstream API keys:** set `RADO_API_KEY` in the server process environment. It is sent as a Bearer token and is not stored in the browser. When configured, it overrides any incoming `Authorization` header for `/v1/*` proxy requests.
 - **Model and reasoning settings:** Storage & Settings uses the configured model ID and can optionally send `reasoning_effort` (`low`, `medium`, or `high`) with browser-started chats. The upstream provider must support that parameter.
+- **Context meter:** the optional context limit in Storage & Settings controls only the browser's meter and warnings. Leave it blank to show usage without a maximum; it does not set the upstream model's context size or the server's character budget.
 - **Additional system instructions:** Storage & Settings can append browser-local instructions to RADo's built-in system prompt for new browser-started responses. They do not affect scheduled runs or responses already in progress.
 - **Migration:** chats that older versions kept in the browser's localStorage are uploaded to the server on first load, then removed from localStorage.
 
@@ -186,9 +187,9 @@ Cron fields use the server's local time zone. Disabled schedules do not fire fro
 | Web response body | 2 MB |
 | Web request timeout | 15 s |
 | File read per call | 100,000 characters |
-| Chat payload budget (`/v1/chat/completions`) | 92,000 characters (`--context-max-chars`) |
+| Chat payload budget | Disabled by default; set `--context-max-chars` to enable it. |
 
-Before forwarding a chat request, RADo stubs out all but the two newest `tool` outputs, then drops the oldest messages in whole units (a `tool_calls` message together with its tool responses) until the payload fits the budget. The system prompt and the newest messages are kept. Each prune is logged.
+When a budget is configured, RADo stubs older tool outputs and drops the oldest messages in whole units (a `tool_calls` message together with its tool responses) until the payload fits. The system prompt and newest messages are kept. Each budget prune is logged. Server-side chats also independently stub old, large tool results even when the budget is disabled.
 
 ## Logging
 

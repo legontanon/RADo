@@ -129,7 +129,7 @@ export async function openSettingsModal() {
     cfgEndpoint.value = cfg.endpoint;
     cfgModel.value = cfg.model;
     cfgReasoningEffort.value = cfg.reasoningEffort;
-    cfgCtx.value = String(cfg.ctxLimit);
+    cfgCtx.value = cfg.ctxLimit === null ? "" : String(cfg.ctxLimit);
     cfgMaxTurns.value = String(cfg.maxTurns);
     cfgMaxToolOutput.value = String(cfg.maxToolOutput);
     cfgSystemMessage.value = cfg.systemMessage;
@@ -143,6 +143,13 @@ export async function openSettingsModal() {
 }
 
 export function saveSettingsFromModal() {
+    const ctxRaw = cfgCtx.value.trim();
+    const ctxLimit = Number(ctxRaw);
+    if (ctxRaw !== "" && (!Number.isFinite(ctxLimit) || ctxLimit < 1024)) {
+        settingsMsg.textContent = "Context limit must be at least 1024 tokens, or blank.";
+        settingsMsg.style.color = "var(--red)";
+        return;
+    }
     const maxTurns = Number(cfgMaxTurns.value);
     if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
         settingsMsg.textContent = "Main chat loop limit must be a positive whole number.";
@@ -172,7 +179,7 @@ export function saveSettingsFromModal() {
         endpoint: cfgEndpoint.value.trim() || defaultEndpoint(),
         model: cfgModel.value.trim() || "local-rado",
         reasoningEffort: cfgReasoningEffort.value,
-        ctxLimit: Math.max(1024, Number(cfgCtx.value) || 32768),
+        ctxLimit: ctxRaw === "" ? null : ctxLimit,
         maxTurns,
         maxToolOutput,
         systemMessage: cfgSystemMessage.value

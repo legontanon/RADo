@@ -149,11 +149,14 @@ export function updateContextMeter(exactTokens = null) {
     const sess = getActiveSession();
     const used = state.lastExactTokens ?? estimateSessionTokens(sess);
     const prefix = state.lastExactTokens ? "ctx " : "ctx ~";
-    const pct = used / cfg.ctxLimit;
-    ctxMeter.textContent = `${prefix}${used.toLocaleString()} / ${Math.round(cfg.ctxLimit / 1024)}k`;
+    ctxMeter.textContent = `${prefix}${used.toLocaleString()}`;
     ctxMeter.classList.remove("warn", "crit");
-    if (pct >= 0.88) ctxMeter.classList.add("crit");
-    else if (pct >= 0.70) ctxMeter.classList.add("warn");
+    if (cfg.ctxLimit !== null) {
+        const pct = used / cfg.ctxLimit;
+        ctxMeter.textContent += ` / ${Math.round(cfg.ctxLimit / 1024)}k`;
+        if (pct >= 0.88) ctxMeter.classList.add("crit");
+        else if (pct >= 0.70) ctxMeter.classList.add("warn");
+    }
 }
 
 export function compactActiveSession() {

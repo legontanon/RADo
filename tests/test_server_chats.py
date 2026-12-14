@@ -152,15 +152,19 @@ class ServerCase(unittest.TestCase):
         self.llama.close()
         self.tmp.cleanup()
 
-    def start_server(self, api_key=None):
+    def start_server(self, api_key=None, context_max_chars=None):
         self.port = free_port()
         env = os.environ.copy()
         env.pop("RADO_API_KEY", None)
         if api_key is not None:
             env["RADO_API_KEY"] = api_key
+        args = [sys.executable, str(ROOT / "rado.py"), "--port", str(self.port),
+                "--llama-url", f"http://127.0.0.1:{self.llama.port}",
+                "--workspace", str(Path(self.tmp.name) / "ws")]
+        if context_max_chars is not None:
+            args.extend(["--context-max-chars", str(context_max_chars)])
         self.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "rado.py"), "--port", str(self.port), "--llama-url", f"http://127.0.0.1:{self.llama.port}",
-             "--workspace", str(Path(self.tmp.name) / "ws")],
+            args,
             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(lambda: self._up(), what="server start")
 
@@ -240,6 +244,36 @@ class ServerChatTests(ServerCase):
         status, _ = self.request("GET", "/v1/models")
         self.assertEqual(status, 200)
         self.assertEqual(self.llama.auth_headers[1], "Bearer server-secret")
+
+    def test_context_budget_is_opt_in_for_chats_and_proxy(self):
+        long_text = "x" * 100_000
+        messages = [{"role": "user", "content": long_text}, {"role": "user", "content": "latest"}]
+
+        def check(pruned):
+            sid = self.new_chat(f"budget_{int(pruned)}")
+            status, _ = self.request("POST", "/api/chats/save", {
+                "session": {"id": sid, "title": "Budget", "messages": messages[:1]}
+            })
+            self.assertEqual(status, 200)
+            self.llama.script = [["done"], ["done"]]
+            self.assertEqual(self.send(sid, "latest")[0], 202)
+            wait_for(self.finished(sid), what="chat run end")
+            chat_messages = self.llama.requests[-1]["messages"]
+            self.assertEqual(any(m.get("content") == long_text for m in chat_messages), not pruned)
+
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+            payload = json.dumps({"model": "m", "messages": messages}).encode()
+            conn.request("POST", "/v1/chat/completions", body=payload, headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            resp.read()
+            conn.close()
+            self.assertEqual(any(m.get("content") == long_text for m in self.llama.requests[-1]["messages"]), not pruned)
+
+        check(False)
+        self.stop_server()
+        self.start_server(context_max_chars=1000)
+        check(True)
 
     def test_server_native_tool_runs_and_chat_persists(self):
         sid = self.new_chat()

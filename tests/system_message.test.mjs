@@ -125,3 +125,25 @@ test("reasoning effort is persisted and sent only when selected", async () => {
     await reloaded.modal.openSettingsModal();
     assert.equal(reloaded.elements.get("cfg-reasoning-effort").value, "high");
 });
+
+test("context meter limit can be set and cleared", async () => {
+    const app = await setup();
+    await app.modal.openSettingsModal();
+    assert.equal(app.settings.getSettings().ctxLimit, null);
+    assert.equal(app.elements.get("cfg-ctx").value, "");
+
+    app.elements.get("cfg-ctx").value = "65536";
+    app.modal.saveSettingsFromModal();
+    assert.equal(app.settings.getSettings().ctxLimit, 65536);
+
+    const reloaded = await setup(app.stored);
+    await reloaded.modal.openSettingsModal();
+    assert.equal(reloaded.elements.get("cfg-ctx").value, "65536");
+    reloaded.elements.get("cfg-ctx").value = "5";
+    reloaded.modal.saveSettingsFromModal();
+    assert.match(reloaded.elements.get("settings-msg").textContent, /at least 1024/);
+    assert.equal(reloaded.settings.getSettings().ctxLimit, 65536);
+    reloaded.elements.get("cfg-ctx").value = "";
+    reloaded.modal.saveSettingsFromModal();
+    assert.equal(reloaded.settings.getSettings().ctxLimit, null);
+});
