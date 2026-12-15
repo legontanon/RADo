@@ -61,7 +61,7 @@ async function setup(initialSettings = {}) {
     };
     let nextId = 0;
     let saved;
-    let settings = { endpoint: "/v1/chat/completions", model: "test", ctxLimit: 32768, maxTurns: 40, maxToolOutput: 16000, sampling: {}, ...initialSettings };
+    let settings = { endpoint: "/v1/chat/completions", model: "test", ctxLimit: 32768, maxTurns: 40, maxToolOutput: 16000, maxTokens: 0, sampling: {}, ...initialSettings };
     const requests = [];
     const handlers = new Map();
     const logger = { debug() {}, info() {}, warn() {}, error() {} };

@@ -52,7 +52,6 @@ CONFIG = {
     "with_tasks": False,
     "with_gdb": False,
     "max_tool_output": 16_000,  # default chars of tool output returned inline; larger output goes to outputs/
-    "context_max_chars": 0,
 }
 
 # Register autonomous proxy tool collections here
@@ -194,23 +193,20 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
     # STREAMING REVERSE PROXY TO LLAMA-SERVER (/v1/*)
     # -------------------------------------------------------------------------
     def apply_context_budget(self, body: bytes) -> bytes:
-        """Prune an outgoing chat payload to CONFIG["context_max_chars"]; pass through if not chat JSON."""
+        """Prune an outgoing chat payload to the token budget; pass through if it fits or is not chat JSON."""
+        if tool_context_budget.context_size(CONFIG) is None:
+            return body
         try:
             payload = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return body
         if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
             return body
-        if CONFIG["context_max_chars"] <= 0:
+        reply = payload.get("max_tokens") or payload.get("max_completion_tokens")
+        reply = reply if isinstance(reply, int) and not isinstance(reply, bool) else 0
+        pruned = tool_context_budget.fit_messages(payload["messages"], CONFIG, payload.get("tools"), reply, use_cached=False)
+        if pruned is payload["messages"]:
             return body
-        original = payload["messages"]
-        pruned = tool_context_budget.enforce_context_budget(original, CONFIG["context_max_chars"])
-        if pruned != original:
-            _log(
-                logging.INFO,
-                f"[context-budget] pruned chat payload: {len(original)} -> {len(pruned)} messages "
-                f"(cap {CONFIG['context_max_chars']} chars)",
-            )
         payload["messages"] = pruned
         return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
@@ -369,7 +365,6 @@ def main():
     parser.add_argument("--with-tasks", action="store_true", help="Enable /api/tasks (server-side Python task sandbox). Off by default.")
     parser.add_argument("--with-gdb", action="store_true", help="Enable read-only GDB core analysis of files on the server host. Off by default.")
     parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
-    parser.add_argument("--context-max-chars", type=int, default=0, help="Character cap for /v1/chat/completions payloads; older turns are pruned to fit. 0 disables (default: 0)")
     parser.add_argument("--chats-dir", default=None, help="Directory for server-side chat sessions, one JSON file each (default: a 'chats' directory next to --workspace, outside the file jail)")
     parser.add_argument("--memory-dir", default=None, help="Directory for LLM memory: memory.json and memory_audit.jsonl (default: the directory containing --workspace, i.e. ~/.rado, outside the file jail)")
     parser.add_argument("--trace-tools", action="store_true", help="Log every tool name, description and parameter description in each /v1/chat/completions payload forwarded to llama-server (noisy; for debugging)")
@@ -385,7 +380,6 @@ def main():
     CONFIG["static_dir"] = Path(args.static_dir).resolve()
     CONFIG["allow_private_web"] = args.allow_private_web
     CONFIG["journal_units"] = [u.strip() for u in args.journal_units.split(",") if u.strip()]
-    CONFIG["context_max_chars"] = max(0, args.context_max_chars)
     CONFIG["max_tool_output"] = max(0, args.max_tool_output)
     CONFIG["with_tasks"] = args.with_tasks
     CONFIG["with_gdb"] = args.with_gdb
@@ -404,7 +398,7 @@ def main():
         f"  llama-srv  : {CONFIG['llama_url']}",
         f"  Journal    : {', '.join(CONFIG['journal_units'])}",
         f"  Tool output: {CONFIG['max_tool_output']} chars inline, larger saved to outputs/",
-        f"  Chat cap   : {CONFIG['context_max_chars'] or 'disabled'}",
+        "  Chat cap   : llama-server's n_ctx per slot, read from /props",
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
         f"  GDB        : {'enabled' if CONFIG['with_gdb'] else 'disabled (--with-gdb to enable)'}",
         f"  Chats      : {tool_chats.describe()}",

@@ -37,7 +37,6 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--static-dir` | `public/` | Directory served for the web UI. |
 | `--allow-private-web` | off | Disables the web fetch SSRF guard. Use only for local testing. |
 | `--journal-units` | `llama-server` | Comma-separated systemd user units the `/api/journal` endpoint (and the `sysjournal_read` LLM tool) may read. |
-| `--context-max-chars` | `0` | Optional character cap for chat payloads (message content and tool-call JSON only). Older turns are pruned to fit. `0` disables budget-based pruning. |
 | `--chats-dir` | `chats/` next to `--workspace` | Where server-side chats are stored, one JSON file per chat. Kept outside the workspace jail, so the model's file tools cannot reach it. |
 | `--memory-dir` | the directory containing `--workspace` (`~/.rado`) | Where LLM memory is stored: `memory.json` and `memory_audit.jsonl`. Kept outside the workspace jail, so the model's file tools cannot reach it. |
 | `--trace-tools` | off | Logs each tool name, description and parameter description in every chat request sent to llama-server (after pruning), to confirm what the model actually receives. Noisy; for debugging. |
@@ -70,7 +69,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | GET | `/api/chats` | Snapshot of all chats: `sessions`, `running` ids, `partials` (text streamed so far by running chats), last `notices`, and the event `seq` to resume from. |
 | GET | `/api/chats/get` | One chat plus its run state. Query: `id`. |
 | GET | `/api/chats/events` | Server-Sent Events for every chat (messages, streamed text, run start/finish, notices, browser-tool requests). Query: `client` (a page id) and `after` (the `seq` from a snapshot). Sends `resync` when the reader fell too far behind; reload the snapshot then. |
-| POST | `/api/chats/send` | Start a run. Body: `{session, text, model, reasoning_effort?, sampling, max_turns, max_tool_output, system_prompt, tools}`. `reasoning_effort` is optional (`low`, `medium`, or `high`) and may depend on upstream support. Returns `202`, or `409` if that chat is already running. |
+| POST | `/api/chats/send` | Start a run. Body: `{session, text, model, reasoning_effort?, sampling, max_turns, max_tokens?, max_tool_output, system_prompt, tools}`. `reasoning_effort` is optional (`low`, `medium`, or `high`) and may depend on upstream support. `max_tokens` is the most the model may generate per turn (`0` or absent = no limit). Returns `202`, or `409` if that chat is already running. |
 | POST | `/api/chats/stop` | Stop a run. Body: `{session}`. |
 | POST | `/api/chats/{save,delete,import}` | Store, remove or bulk-add chats (`import` skips ids the server already has). Saving a running chat changes only its title. |
 | POST | `/api/chats/tool-result` | The browser's answer to a `tool_request` event. Body: `{call_id, client, result}`. |
@@ -105,7 +104,8 @@ The agent loop runs in the server (`tools/chats.py`), not in the browser. The se
 - **Chat endpoint setting:** the "Chat Completions URL" setting no longer affects chats; the server always calls `--llama-url`.
 - **Upstream API keys:** set `RADO_API_KEY` in the server process environment. It is sent as a Bearer token and is not stored in the browser. When configured, it overrides any incoming `Authorization` header for `/v1/*` proxy requests.
 - **Model and reasoning settings:** Storage & Settings uses the configured model ID and can optionally send `reasoning_effort` (`low`, `medium`, or `high`) with browser-started chats. The upstream provider must support that parameter.
-- **Context meter:** the optional context limit in Storage & Settings controls only the browser's meter and warnings. Leave it blank to show usage without a maximum; it does not set the upstream model's context size or the server's character budget.
+- **Context meter:** the optional context limit in Storage & Settings controls only the browser's meter and warnings. Leave it blank to show usage without a maximum; it does not set the upstream model's context size or the server's token budget.
+- **Max tokens per turn:** a Storage & Settings field, `0` (no limit) by default. When set, browser-started chats send it upstream as `max_tokens`, which caps thinking, reply and tool-call JSON together, and the server reserves that much context when it prunes history (see Limits). Scheduled runs have no cap.
 - **Additional system instructions:** Storage & Settings can append browser-local instructions to RADo's built-in system prompt for new browser-started responses. They do not affect scheduled runs or responses already in progress.
 - **Migration:** chats that older versions kept in the browser's localStorage are uploaded to the server on first load, then removed from localStorage.
 
@@ -187,9 +187,24 @@ Cron fields use the server's local time zone. Disabled schedules do not fire fro
 | Web response body | 2 MB |
 | Web request timeout | 15 s |
 | File read per call | 100,000 characters |
-| Chat payload budget | Disabled by default; set `--context-max-chars` to enable it. |
+| Chat history budget | llama-server's context per slot, less the reserves below. No budget when llama-server reports no context size. |
 
-When a budget is configured, RADo stubs older tool outputs and drops the oldest messages in whole units (a `tool_calls` message together with its tool responses) until the payload fits. The system prompt and newest messages are kept. Each budget prune is logged. Server-side chats also independently stub old, large tool results even when the budget is disabled.
+RADo keeps each chat request within the model's context:
+
+```
+history budget = n_ctx per slot        (default_generation_settings.n_ctx from llama-server /props)
+               - max tokens per turn   (the Storage & Settings field; 0 reserves nothing)
+               - fixed overhead        (system prompt, tool schemas, 8 tokens per message for the chat template)
+               - safety margin         (4% of n_ctx)
+```
+
+A request that fits is sent unchanged. For one that does not, RADo stubs older tool outputs and then drops the oldest messages in whole units (a `tool_calls` message together with its tool responses) until it fits. The system prompt and newest messages are kept. Each budget prune is logged. Server-side chats also independently stub old, large tool results, whether or not there is a budget.
+
+- **Context size:** read from `/props` and re-read every 60 s, so it follows the llama-server configuration. If `/props` gives no `n_ctx`, for example because the upstream is not llama-server, nothing is pruned and no token counting happens.
+- **Token counts:** each message is sent to llama-server's `/tokenize` once, when it is added to a chat, and the count is stored on the message as `_tokens` in the chat file. Messages that have no count yet (older chats, imported chats, messages edited or compacted in the page) are counted the next time their chat runs. Stored counts are not recomputed when llama-server loads a different model. If `/tokenize` does not answer, RADo logs a warning, estimates 3 characters per token, and tries again after 60 s.
+- **Max tokens per turn at 0:** with no cap there is nothing to reserve, so only the safety margin is left free for the reply once history fills the context. Set the field to guarantee room.
+- **`/v1/chat/completions` proxy requests:** the same budget applies, reserving the request's own `max_tokens` (or `max_completion_tokens`). Messages are counted per request, with repeated text served from an in-memory cache.
+- **Approximations:** tool schemas are counted as their JSON and the template framing as a flat 8 tokens per message; the safety margin is there to absorb the difference from what the chat template actually renders.
 
 ## Logging
 

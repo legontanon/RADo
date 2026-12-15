@@ -158,5 +158,7 @@ def stub_old_tool_results(messages: list) -> list:
         preview = whole_line_preview(text, STUB_PREVIEW_CHARS)
         stub = (f"[Earlier {m.get('_toolName') or 'tool'} output omitted to save context: "
                 f"{len(text)} chars, {len(text.split(chr(10)))} lines. First lines: \"{preview}\"]")
-        out.append({**m, "content": stub})
+        stubbed = {**m, "content": stub}
+        stubbed.pop("_tokens", None)  # that count was for the full output
+        out.append(stubbed)
     return out

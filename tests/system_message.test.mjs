@@ -126,6 +126,27 @@ test("reasoning effort is persisted and sent only when selected", async () => {
     assert.equal(reloaded.elements.get("cfg-reasoning-effort").value, "high");
 });
 
+test("max tokens per turn defaults to no limit, persists, and is sent with chat requests", async () => {
+    const app = await setup();
+    await app.modal.openSettingsModal();
+    assert.equal(app.elements.get("cfg-max-tokens").value, "0");
+    await app.agent.processUserMessage("default");
+    assert.equal(app.sent[0].max_tokens, 0);
+
+    app.elements.get("cfg-max-tokens").value = "8192";
+    app.modal.saveSettingsFromModal();
+    await app.agent.processUserMessage("capped");
+    assert.equal(app.sent[1].max_tokens, 8192);
+
+    const reloaded = await setup(app.stored);
+    await reloaded.modal.openSettingsModal();
+    assert.equal(reloaded.elements.get("cfg-max-tokens").value, "8192");
+    reloaded.elements.get("cfg-max-tokens").value = "-5";
+    reloaded.modal.saveSettingsFromModal();
+    assert.match(reloaded.elements.get("settings-msg").textContent, /whole number/);
+    assert.equal(reloaded.settings.getSettings().maxTokens, 8192);
+});
+
 test("context meter limit can be set and cleared", async () => {
     const app = await setup();
     await app.modal.openSettingsModal();

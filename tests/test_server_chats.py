@@ -37,11 +37,15 @@ def wait_for(predicate, timeout=15.0, what="condition"):
 
 class FakeLlama:
     """Plays one scripted reply per chat request. A reply is a list of text parts, threading.Event gates
-    (the stream blocks until set) or ("tool", name, args_json) entries."""
+    (the stream blocks until set) or ("tool", name, args_json) entries.
+    /tokenize answers with one token per character and records each text in `tokenized`.
+    /props reports `n_ctx` as the slot context once a test sets it."""
 
     def __init__(self):
         self.script: list[list] = []
         self.requests: list[dict] = []
+        self.tokenized: list[str] = []
+        self.n_ctx: int | None = None
         self.auth_headers: list[str | None] = []
         outer = self
 
@@ -53,6 +57,15 @@ class FakeLlama:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/tokenize":
+                    outer.tokenized.append(body["content"])
+                    raw = json.dumps({"tokens": [0] * len(body["content"])}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
                 outer.requests.append(body)
                 outer.auth_headers.append(self.headers.get("Authorization"))
                 parts = outer.script.pop(0) if outer.script else ["(no script)"]
@@ -83,8 +96,11 @@ class FakeLlama:
                     pass
 
             def do_GET(self):
-                outer.auth_headers.append(self.headers.get("Authorization"))
-                body = b'{"ok": true}'
+                if self.path == "/props":
+                    body = json.dumps({"default_generation_settings": {"n_ctx": outer.n_ctx}} if outer.n_ctx else {}).encode()
+                else:
+                    outer.auth_headers.append(self.headers.get("Authorization"))
+                    body = b'{"ok": true}'
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -152,7 +168,7 @@ class ServerCase(unittest.TestCase):
         self.llama.close()
         self.tmp.cleanup()
 
-    def start_server(self, api_key=None, context_max_chars=None):
+    def start_server(self, api_key=None):
         self.port = free_port()
         env = os.environ.copy()
         env.pop("RADO_API_KEY", None)
@@ -161,8 +177,6 @@ class ServerCase(unittest.TestCase):
         args = [sys.executable, str(ROOT / "rado.py"), "--port", str(self.port),
                 "--llama-url", f"http://127.0.0.1:{self.llama.port}",
                 "--workspace", str(Path(self.tmp.name) / "ws")]
-        if context_max_chars is not None:
-            args.extend(["--context-max-chars", str(context_max_chars)])
         self.proc = subprocess.Popen(
             args,
             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -245,35 +259,87 @@ class ServerChatTests(ServerCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.llama.auth_headers[1], "Bearer server-secret")
 
-    def test_context_budget_is_opt_in_for_chats_and_proxy(self):
-        long_text = "x" * 100_000
+    def test_token_budget_follows_llama_n_ctx_and_reserves_max_tokens(self):
+        long_text = "x" * 30_000
         messages = [{"role": "user", "content": long_text}, {"role": "user", "content": "latest"}]
 
-        def check(pruned):
-            sid = self.new_chat(f"budget_{int(pruned)}")
+        def kept(request):
+            self.assertFalse(any("_tokens" in m for m in request["messages"]))
+            return any(m.get("content") == long_text for m in request["messages"])
+
+        def chat(sid, **extra):
+            self.new_chat(sid)
             status, _ = self.request("POST", "/api/chats/save", {
                 "session": {"id": sid, "title": "Budget", "messages": messages[:1]}
             })
             self.assertEqual(status, 200)
-            self.llama.script = [["done"], ["done"]]
-            self.assertEqual(self.send(sid, "latest")[0], 202)
+            self.llama.script = [["done"]]
+            self.assertEqual(self.send(sid, "latest", **extra)[0], 202)
             wait_for(self.finished(sid), what="chat run end")
-            chat_messages = self.llama.requests[-1]["messages"]
-            self.assertEqual(any(m.get("content") == long_text for m in chat_messages), not pruned)
+            return self.llama.requests[-1]
 
+        def proxy(tools, **extra):
+            self.llama.script = [["done"]]
             conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
-            payload = json.dumps({"model": "m", "messages": messages}).encode()
+            payload = json.dumps({"model": "m", "messages": messages, "tools": tools, **extra}).encode()
             conn.request("POST", "/v1/chat/completions", body=payload, headers={"Content-Type": "application/json"})
             resp = conn.getresponse()
             self.assertEqual(resp.status, 200)
             resp.read()
             conn.close()
-            self.assertEqual(any(m.get("content") == long_text for m in self.llama.requests[-1]["messages"]), not pruned)
+            return self.llama.requests[-1]
 
-        check(False)
+        # llama-server reports no context size: nothing is pruned and nothing is tokenized.
+        sent = chat("no_ctx")
+        tools = sent["tools"]
+        self.assertTrue(kept(sent))
+        self.assertTrue(kept(proxy(tools)))
+        self.assertEqual(self.llama.tokenized, [])
+
+        # A context with room for the tools, the 4% margin and 40,000 tokens of history.
+        tools_tokens = len(json.dumps(tools, ensure_ascii=False))
         self.stop_server()
-        self.start_server(context_max_chars=1000)
-        check(True)
+        self.llama.n_ctx = int((tools_tokens + 40_000) / 0.96)
+        self.start_server()
+        sent = chat("fits")
+        self.assertTrue(kept(sent))
+        self.assertNotIn("max_tokens", sent)
+        self.assertTrue(kept(proxy(tools)))
+
+        # Reserving 15,000 tokens for the turn leaves 25,000. The 30,000-character message is 30,000 tokens to the
+        # fake tokenizer but 10,000 by the length estimate, so it is pruned only when the /tokenize count is used.
+        sent = chat("reserved", max_tokens=15_000)
+        self.assertFalse(kept(sent))
+        self.assertEqual(sent["max_tokens"], 15_000)
+        self.assertFalse(kept(proxy(tools, max_tokens=15_000)))
+
+    def test_token_counts_are_stored_once_and_recounted_after_an_edit(self):
+        self.stop_server()
+        self.llama.n_ctx = 1_000_000
+        self.start_server()
+        sid = self.new_chat()
+        old = "written before the server knew the context size"
+        self.request("POST", "/api/chats/save", {"session": {"id": sid, "title": "T", "messages": [{"role": "user", "content": old}]}})
+        self.llama.script = [["first"], ["second"]]
+        self.assertEqual(self.send(sid, "one")[0], 202)
+        wait_for(self.finished(sid), what="first run end")
+        self.assertEqual([m.get("_tokens") for m in self.messages(sid)], [len(old), 3, 5])
+
+        # The counts live in the chat file, so a restarted server does not ask /tokenize for those messages again.
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.send(sid, "two")[0], 202)
+        wait_for(self.finished(sid), what="second run end")
+        for text in (old, "one", "first"):
+            self.assertEqual(self.llama.tokenized.count(text), 1, text)
+
+        edited = self.messages(sid)
+        edited[0]["content"] = "edited in the page"
+        status, _ = self.request("POST", "/api/chats/save", {"session": {"id": sid, "title": "T", "messages": edited}})
+        self.assertEqual(status, 200)
+        stored = self.messages(sid)
+        self.assertNotIn("_tokens", stored[0])
+        self.assertEqual(stored[1]["_tokens"], 3)
 
     def test_server_native_tool_runs_and_chat_persists(self):
         sid = self.new_chat()

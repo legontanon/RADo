@@ -18,6 +18,7 @@ const cfgReasoningEffort = document.getElementById("cfg-reasoning-effort");
 const cfgCtx = document.getElementById("cfg-ctx");
 const cfgMaxTurns = document.getElementById("cfg-max-turns");
 const cfgMaxToolOutput = document.getElementById("cfg-max-tool-output");
+const cfgMaxTokens = document.getElementById("cfg-max-tokens");
 const cfgSystemMessage = document.getElementById("cfg-system-message");
 const samplerInputs = Object.fromEntries(SAMPLER_FIELDS.map((k) => [k, document.getElementById(`cfg-${k.replaceAll("_", "-")}`)]));
 const settingsMsg = document.getElementById("settings-msg");
@@ -132,6 +133,7 @@ export async function openSettingsModal() {
     cfgCtx.value = cfg.ctxLimit === null ? "" : String(cfg.ctxLimit);
     cfgMaxTurns.value = String(cfg.maxTurns);
     cfgMaxToolOutput.value = String(cfg.maxToolOutput);
+    cfgMaxTokens.value = String(cfg.maxTokens);
     cfgSystemMessage.value = cfg.systemMessage;
     for (const k of SAMPLER_FIELDS) samplerInputs[k].value = cfg.sampling[k] ?? "";
     settingsMsg.textContent = "";
@@ -162,6 +164,12 @@ export function saveSettingsFromModal() {
         settingsMsg.style.color = "var(--red)";
         return;
     }
+    const maxTokens = Number(cfgMaxTokens.value.trim() || 0);
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 0) {
+        settingsMsg.textContent = "Max tokens per turn must be a whole number (0 = no limit).";
+        settingsMsg.style.color = "var(--red)";
+        return;
+    }
     const sampling = {};
     for (const k of SAMPLER_FIELDS) {
         const raw = samplerInputs[k].value.trim();
@@ -182,6 +190,7 @@ export function saveSettingsFromModal() {
         ctxLimit: ctxRaw === "" ? null : ctxLimit,
         maxTurns,
         maxToolOutput,
+        maxTokens,
         systemMessage: cfgSystemMessage.value
     });
     if (systemMessageChanged) state.lastExactTokens = null;

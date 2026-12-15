@@ -34,6 +34,7 @@ export async function processUserMessage(text) {
             ...(cfg.reasoningEffort ? { reasoning_effort: cfg.reasoningEffort } : {}),
             sampling: cfg.sampling,
             max_turns: cfg.maxTurns,
+            max_tokens: cfg.maxTokens,
             max_tool_output: cfg.maxToolOutput,
             system_prompt: getSystemPrompt(cfg.systemMessage),
             tools: getTools()

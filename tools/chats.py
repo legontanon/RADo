@@ -20,7 +20,7 @@ Endpoints:
   GET  /api/chats                 snapshot: all sessions, running ids, partial streams, notices, event seq
   GET  /api/chats/get?id=         one session plus its run state
   GET  /api/chats/events?client=&after=   SSE stream (event ids are sequence numbers)
-  POST /api/chats/send            {session, text, model, sampling, max_turns, max_tool_output, system_prompt, tools}
+  POST /api/chats/send            {session, text, model, sampling, max_turns, max_tokens, max_tool_output, system_prompt, tools}
   POST /api/chats/stop            {session}
   POST /api/chats/save            {session}  (a running chat accepts only title changes)
   POST /api/chats/delete          {id}
@@ -216,7 +216,17 @@ def _meta(sess: dict) -> dict:
     return {"id": sess["id"], "updatedAt": sess["updatedAt"]}
 
 
+def _budget_on() -> bool:
+    """True when llama-server reports a context size, which is what the token budget is measured against."""
+    return context_budget.context_size(_config) is not None
+
+
 def _append_message(sid: str, msg: dict) -> None:
+    if _budget_on():
+        # Counted here, before the hub lock: /tokenize is an HTTP call and messages do not change afterwards.
+        count = context_budget.count_tokens(context_budget.message_text(msg), _config)
+        if count is not None:
+            msg["_tokens"] = count
     with hub.cond:
         sess = store.get(sid)
         if sess is None:
@@ -228,6 +238,43 @@ def _append_message(sid: str, msg: dict) -> None:
         store.put(sess)
         hub.publish("message", session=sid, index=len(sess["messages"]) - 1, message=msg,
                     updatedAt=sess["updatedAt"], title=sess["title"])
+
+
+def _cache_token_counts(sid: str) -> None:
+    """Stores `_tokens` on messages that lack it (chats older than the budget, edited or imported messages).
+    The /tokenize calls run outside the hub lock."""
+    with hub.cond:
+        sess = store.get(sid)
+        todo = [(m, context_budget.message_text(m)) for m in sess["messages"]
+                if context_budget.cached_tokens(m) is None] if sess else []
+    counted = []
+    for msg, text in todo:
+        count = context_budget.count_tokens(text, _config)
+        if count is None:
+            break  # /tokenize is unavailable; the budget estimates until it answers again
+        counted.append((msg, count))
+    if not counted:
+        return
+    with hub.cond:
+        sess = store.get(sid)
+        if sess is None:
+            return
+        live = {id(m) for m in sess["messages"]}
+        for msg, count in counted:
+            if id(msg) in live:
+                msg["_tokens"] = count
+        store.put(sess)
+
+
+def _reconcile_token_counts(messages: list, previous: list) -> None:
+    """A page can edit or compact messages, so a `_tokens` it sends is kept only for text the server counted itself."""
+    known = {context_budget.message_text(m): m["_tokens"] for m in previous if context_budget.cached_tokens(m) is not None}
+    for msg in messages:
+        count = known.get(context_budget.message_text(msg))
+        if count is None:
+            msg.pop("_tokens", None)
+        else:
+            msg["_tokens"] = count
 
 
 def _notice(sid: str, text: str, is_error: bool = False, show_recovery: bool = False) -> None:
@@ -282,6 +329,8 @@ def _stream_completion(messages: list, cfg: dict, run: Run) -> dict:
             "stream_options": {"include_usage": True}, **cfg["sampling"]}
     if cfg.get("reasoning_effort"):
         body["reasoning_effort"] = cfg["reasoning_effort"]
+    if cfg.get("max_tokens"):
+        body["max_tokens"] = cfg["max_tokens"]
     if cfg["tools"]:
         body["tools"] = cfg["tools"]
         body["tool_choice"] = "auto"
@@ -387,6 +436,7 @@ def _stream_completion(messages: list, cfg: dict, run: Run) -> dict:
 
 
 def _api_messages(sess: dict, cfg: dict) -> list:
+    """The chat as model messages. Each keeps its cached `_tokens` for _within_budget(), which removes it."""
     sys_text = cfg["system_prompt"]
     if sess.get("systemPrompt"):
         sys_text = f"{sys_text}\n\nDELEGATED WORKER INSTRUCTIONS:\n{sess['systemPrompt']}"
@@ -394,23 +444,27 @@ def _api_messages(sess: dict, cfg: dict) -> list:
     for m in sess["messages"]:
         role = m.get("role")
         if role == "user":
-            msgs.append({"role": "user", "content": m.get("content")})
+            entry = {"role": "user", "content": m.get("content")}
         elif role == "assistant":
             entry = {"role": "assistant", "content": m.get("content") or ""}
             if isinstance(m.get("tool_calls"), list) and m["tool_calls"]:
                 entry["tool_calls"] = m["tool_calls"]
-            msgs.append(entry)
         elif role == "tool":
-            msgs.append({"role": "tool", "tool_call_id": m.get("tool_call_id"), "content": m.get("content") or "",
-                         "_toolName": m.get("_toolName")})
-    msgs = [{k: v for k, v in m.items() if k != "_toolName"} for m in stub_old_tool_results(msgs)]
-    cap = _config.get("context_max_chars", 0)
-    if cap > 0 and msgs:
-        pruned = context_budget.enforce_context_budget(msgs, cap)
-        if pruned != msgs:
-            _log(logging.INFO, f"[context-budget] pruned chat payload: {len(msgs)} -> {len(pruned)} messages (cap {cap} chars)")
-        msgs = pruned
-    return msgs
+            entry = {"role": "tool", "tool_call_id": m.get("tool_call_id"), "content": m.get("content") or "",
+                     "_toolName": m.get("_toolName")}
+        else:
+            continue
+        if "_tokens" in m:
+            entry["_tokens"] = m["_tokens"]
+        msgs.append(entry)
+    return [{k: v for k, v in m.items() if k != "_toolName"} for m in stub_old_tool_results(msgs)]
+
+
+def _within_budget(messages: list, cfg: dict) -> list:
+    """Prunes to the token budget, then drops the cached counts so they are never sent upstream.
+    Call it without the hub lock: it can reach llama-server's /props and /tokenize."""
+    messages = context_budget.fit_messages(messages, _config, cfg["tools"], cfg.get("max_tokens") or 0)
+    return [{k: v for k, v in m.items() if k != "_tokens"} for m in messages]
 
 
 # -----------------------------------------------------------------------------
@@ -552,6 +606,8 @@ def _run_turns(run: Run, user_text: str, *, depth: int, max_turns: int, cfg: dic
     for turn in range(max_turns):
         if stop.is_set():
             raise StopRequested()
+        if _budget_on():
+            _cache_token_counts(sid)
         with hub.cond:
             sess = store.get(sid)
             if sess is None:
@@ -561,6 +617,7 @@ def _run_turns(run: Run, user_text: str, *, depth: int, max_turns: int, cfg: dic
             hub.publish("turn_start", session=sid)
         # A run that must end in text gets no tools on its last turn, so the model has to answer.
         turn_cfg = {**cfg, "tools": []} if cfg.get("final_turn_text") and turn == max_turns - 1 else cfg
+        api_messages = _within_budget(api_messages, turn_cfg)
         try:
             res = _stream_completion(api_messages, turn_cfg, run)
         finally:
@@ -737,6 +794,9 @@ def _build_cfg(body: dict) -> dict:
     max_output = body.get("max_tool_output")
     if not isinstance(max_output, int) or isinstance(max_output, bool) or max_output < 0:
         max_output = _config.get("max_tool_output", 16_000)
+    max_tokens = body.get("max_tokens")
+    if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens < 0:
+        max_tokens = 0
     model = body.get("model")
     system_prompt = body.get("system_prompt")
     return {
@@ -746,6 +806,7 @@ def _build_cfg(body: dict) -> dict:
         "tools": tools,
         "tool_names": {n for n in names if n},
         "max_output": max_output,
+        "max_tokens": max_tokens,  # most the model may generate per turn; 0 = no limit
         "system_prompt": system_prompt if isinstance(system_prompt, str) else "",
     }
 
@@ -882,6 +943,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
                 store.put(current)
                 handler.send_json(200, {"ok": True, "metadata_only": True})
                 return True
+            _reconcile_token_counts(sess["messages"], current["messages"] if current else [])
             store.put(sess)
             hub.publish("session", session=sess["id"], updatedAt=sess["updatedAt"])
         handler.send_json(200, {"ok": True})
@@ -903,6 +965,7 @@ def handle_post(handler, path: str, query_str: str, config: dict) -> bool:
             for raw in incoming:
                 sess = normalize_session(raw)
                 if store.get(sess["id"]) is None:
+                    _reconcile_token_counts(sess["messages"], [])
                     repair_dangling_tool_calls(sess)
                     store.put(sess)
                     hub.publish("session", session=sess["id"], updatedAt=sess["updatedAt"])

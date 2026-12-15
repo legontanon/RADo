@@ -30,6 +30,8 @@ export function getSettings() {
             ? Number(saved.ctxLimit)
             : null,
         maxToolOutput: getMaxToolOutput(),
+        // Most the model may generate in one turn (thinking, reply and tool-call JSON); 0 means no limit.
+        maxTokens: Number.isSafeInteger(saved.maxTokens) && saved.maxTokens > 0 ? saved.maxTokens : 0,
         systemMessage: typeof saved.systemMessage === "string" ? saved.systemMessage : "",
         reasoningEffort: ["low", "medium", "high"].includes(saved.reasoningEffort) ? saved.reasoningEffort : "",
         sampling: Object.fromEntries(
