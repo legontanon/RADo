@@ -1,12 +1,26 @@
-// Autonomous client tool collection: CSP-locked Blob Web Worker JS sandbox + workspace fs RPC.
+// Autonomous client tool collection: CSP-locked Blob Web Worker JS sandbox + workspace fs and journal RPC.
 import { log } from "../logger.js";
+import { apiJson } from "../api.js";
 import { generateId } from "../util.js";
 import { getAllFiles, getFileByName, saveFileToDB, writeTextFileToDB, appendFileInDB, patchFileInDB, renameFileInDB, deleteFileFromDB, backupFileInDB } from "../files_db.js";
 import { emit } from "../events.js";
 import { capToolOutput } from "../tool_output.js";
 
+// Read-only: the server only answers for units in --journal-units. A bare string is taken as the unit.
+async function readJournal(options) {
+    const opts = typeof options === "string" ? { unit: options } : (options || {});
+    const params = new URLSearchParams();
+    for (const key of ["unit", "lines", "since", "priority", "grep"]) {
+        if (opts[key] !== undefined && opts[key] !== null && opts[key] !== "") params.set(key, String(opts[key]));
+    }
+    const res = await apiJson(`/api/journal?${params}`);
+    return res.text ? res.text.split("\n") : [];
+}
+
 async function handleSandboxFsRpc(op, payload = {}) {
     switch (op) {
+        case "journalRead":
+            return await readJournal(payload);
         case "list":
             return await getAllFiles();
         case "exists": {
@@ -137,6 +151,10 @@ export function runJsSandbox(code, timeoutMs = 15000) {
                         }
                     };
 
+                    const journal = {
+                        read: (options) => fsCall("journalRead", options)
+                    };
+
                     self.onmessage = async (ev) => {
                         const msg = ev.data;
                         if (!msg || msg.runId !== RUN_ID) return;
@@ -154,11 +172,11 @@ export function runJsSandbox(code, timeoutMs = 15000) {
                                 const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
                                 let fn;
                                 try {
-                                    fn = new AsyncFunction("fs", "return (" + msg.code + ");");
+                                    fn = new AsyncFunction("fs", "journal", "return (" + msg.code + ");");
                                 } catch {
-                                    fn = new AsyncFunction("fs", msg.code);
+                                    fn = new AsyncFunction("fs", "journal", msg.code);
                                 }
-                                const result = await fn(fs);
+                                const result = await fn(fs, journal);
                                 self.postMessage({
                                     type: "sbx_done",
                                     runId: RUN_ID,
@@ -293,7 +311,7 @@ export const schemas = [
         type: "function",
         function: {
             name: "execute_js",
-            description: "Executes JavaScript code in a network-isolated browser sandbox (no DOM/localStorage/fetch access) with an async `fs` API to read/write/transform jailed workspace files directly without clogging chat context. Available `fs` methods: `fs.list()`, `fs.exists(name)`, `fs.read(name)`, `fs.readBytes(name)`, `fs.write(name, content, type?)`, `fs.writeBytes(name, uint8Array, type?)`, `fs.append(name, content)`, `fs.patch(name, find, replace, replaceAll?)`, `fs.transform(name, fn, outName?)`, `fs.rename(oldName, newName)`, `fs.delete(name)`, `fs.backup(name, label?)`. Supports async/await and return statements. Output over the inline limit is saved to `outputs/execute_js--<checksum of the code>.txt`, so the same code always uses the same file; the result gives the exact name.",
+            description: "Executes JavaScript code in a network-isolated browser sandbox (no DOM/localStorage/fetch access) with an async `fs` API to read/write/transform jailed workspace files directly without clogging chat context. Available `fs` methods: `fs.list()`, `fs.exists(name)`, `fs.read(name)`, `fs.readBytes(name)`, `fs.write(name, content, type?)`, `fs.writeBytes(name, uint8Array, type?)`, `fs.append(name, content)`, `fs.patch(name, find, replace, replaceAll?)`, `fs.transform(name, fn, outName?)`, `fs.rename(oldName, newName)`, `fs.delete(name)`, `fs.backup(name, label?)`. An async `journal` API reads the server's systemd journal without passing it through chat: `journal.read({ unit?, lines?, since?, priority?, grep? })` returns an array of lines, with the same units and filters as `sysjournal_read` (newest `lines` kept, default 200, max 2000; `grep` is a Python regex, prefix `(?i)` to ignore case). Supports async/await and return statements. Output over the inline limit is saved to `outputs/execute_js--<checksum of the code>.txt`, so the same code always uses the same file; the result gives the exact name.",
             parameters: {
                 type: "object",
                 properties: {
