@@ -32,6 +32,7 @@ async function setup(stored = new Map()) {
         "./logger.js": { log },
         "./api.js": { apiUrl: (path) => path, getApiBase: () => "", apiJson: async () => ({ features: {} }) },
         "./memory_panel.js": { initMemoryPanel() {}, refreshMemoryPanel() {} },
+        "./commands_panel.js": { initCommandsPanel() {}, refreshCommandsPanel() {} },
         "./util.js": { formatBytes() {}, isHtmlFileName() {} },
         "./files_db.js": { saveFileToDB() {}, deleteFileFromDB() {} },
         "./state.js": { state, getActiveSession: () => ({ id: "chat" }) },

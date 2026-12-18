@@ -703,6 +703,32 @@ word-break: break-word;
 .memory-audit { margin-top: 8px; font-size: 12px; }
 .memory-audit summary { cursor: pointer; color: var(--muted); user-select: none; }
 
+/* Shell command tools editor */
+.command-list { max-height: 420px; }
+.command-help { margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.command-help summary { cursor: pointer; user-select: none; }
+.command-help p { margin: 4px 0; }
+.command-help code { font-family: var(--mono); color: var(--text); }
+.command-problem { margin-top: 2px; font-size: 11.5px; color: var(--red); }
+.command-editor { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.command-editor input[type="text"], .command-editor input[type="number"], .command-editor textarea, .command-editor select {
+min-width: 0;
+padding: 4px 6px;
+font-family: var(--mono);
+font-size: 12px;
+}
+.command-editor select { color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.command-editor input[type="number"] { width: 70px; }
+.command-args { display: flex; flex-direction: column; gap: 4px; }
+.command-arg {
+display: grid;
+grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr) minmax(0, 2fr) auto;
+align-items: center;
+gap: 4px;
+}
+.command-arg label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.command-arg [hidden] { display: none; }
+
 /* Drag-and-drop overlay */
 #drop-overlay {
 position: fixed;

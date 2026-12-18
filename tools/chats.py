@@ -11,6 +11,7 @@ Tools:
   - The schemas of the server-side tools live in tools/chat_tool_schemas.json and are added to every run;
     the browser only supplies the schemas of its own browser-only tools.
   - API-backed tools (files, web, journal, tasks, memory) and the chat-delegation tools run on the server.
+  - With --with-commands, each enabled user-defined command (tools/commands.py) is a server-side tool too.
   - Browser-only tools (sandbox, stage window, ...) are forwarded to the attached browser
     as `tool_request` events. With no browser attached they fail immediately with an "unavailable"
     result; if the browser disconnects mid-call they resolve as "interrupted". Either way the loop
@@ -44,6 +45,7 @@ from pathlib import Path
 
 from tools import context_budget
 from tools import chat_tools
+from tools import commands as tool_commands
 from tools import trace as tool_trace
 from tools.chat_store import ChatStore, derive_title, normalize_session, repair_dangling_tool_calls, valid_id
 from tools.chat_text import LoopGuard, ThinkParser, call_signature, stub_old_tool_results
@@ -576,7 +578,7 @@ def _execute_tool(tc: dict, ctx: dict) -> str:
     try:
         if name in CHAT_TOOLS:
             return _chat_tool(name, args, ctx)
-        if name in chat_tools.HANDLERS:
+        if name in chat_tools.HANDLERS or name in cfg.get("command_names", ()):
             changed: list = []
             try:
                 return chat_tools.run(name, args, config=_config, stop=ctx["stop"], max_output=cfg["max_output"], changed=changed,
@@ -686,10 +688,12 @@ def _thread_main(run: Run, text: str, max_turns: int, cfg: dict) -> None:
 
 def scheduled_cfg(use_tools: bool, model: str = "local-rado") -> dict:
     """Run settings for an unattended scheduled job: no browser, so only server-side tools (or none)."""
-    tools = native_tool_schemas(_config) if use_tools else []
+    commands = tool_commands.tool_schemas(_config) if use_tools else []
+    tools = native_tool_schemas(_config) + commands if use_tools else []
     return {
         "model": model, "sampling": {}, "tools": tools,
         "tool_names": {t["function"]["name"] for t in tools},
+        "command_names": {t["function"]["name"] for t in commands},
         "max_output": _config.get("max_tool_output", 16_000),
         "system_prompt": SCHEDULED_SYSTEM_PROMPT,
         "final_turn_text": True,
@@ -781,7 +785,8 @@ def _build_cfg(body: dict) -> dict:
     extra = body.get("tools") or []
     if not isinstance(extra, list) or not all(isinstance(t, dict) for t in extra):
         raise ValueError("`tools` must be a list of tool definitions.")
-    tools = _merge_tools(native_tool_schemas(_config), extra)
+    commands = tool_commands.tool_schemas(_config)
+    tools = _merge_tools(native_tool_schemas(_config) + commands, extra)
     names = {(t.get("function") or {}).get("name") for t in tools}
     sampling = body.get("sampling") or {}
     if not isinstance(sampling, dict):
@@ -805,6 +810,7 @@ def _build_cfg(body: dict) -> dict:
         "reasoning_effort": reasoning_effort or None,
         "tools": tools,
         "tool_names": {n for n in names if n},
+        "command_names": {t["function"]["name"] for t in commands},
         "max_output": max_output,
         "max_tokens": max_tokens,  # most the model may generate per turn; 0 = no limit
         "system_prompt": system_prompt if isinstance(system_prompt, str) else "",

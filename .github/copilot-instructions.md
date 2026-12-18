@@ -8,7 +8,8 @@ RADo is a small, zero-dependency Python HTTP server ("KISS agent helper API") th
 - `tools/files.py` — jailed workspace file API (`/api/files/*`).
 - `tools/web.py` — SSRF-hardened web fetch and DuckDuckGo search (`/api/web/*`).
 - `tools/memory.py` — LLM key-value memory with an append-only audit log, locks, freezes and revert (`/api/memory*`).
-- `public/` — browser UI: `index.html`, `styles.css`, `main.js`, `api.js` (`apiUrl`, `apiJson`), `storage.js` (localStorage), `memory_panel.js` (LLM memory editor), and the other focused client modules (`settings.js`, `files_db.js`, `state.js`, `logger.js`, `util.js`, `window_drag.js`), and `public/tools/*.js` (browser-only LLM tool schemas and handlers: sandbox, llama props, stage window).
+- `tools/commands.py` — user-defined shell command tools, opt-in with `--with-commands` (`/api/commands*`, definitions in `rado_commands.json` in the working directory).
+- `public/` — browser UI: `index.html`, `styles.css`, `main.js`, `api.js` (`apiUrl`, `apiJson`), `storage.js` (localStorage), `memory_panel.js` (LLM memory editor), `commands_panel.js` (command tools editor), and the other focused client modules (`settings.js`, `files_db.js`, `state.js`, `logger.js`, `util.js`, `window_drag.js`), and `public/tools/*.js` (browser-only LLM tool schemas and handlers: sandbox, llama props, stage window).
 - `README.md` — minimal project description.
 
 Import convention: `rado.py` imports tool modules as `from tools import files as tool_files` (`tools/` is a namespace package with no `__init__.py`). Do not reintroduce `proxy_tools_*` names.
@@ -19,7 +20,7 @@ Import convention: `rado.py` imports tool modules as `from tools import files as
 python3 rado.py --port 8080 --llama-url http://127.0.0.1:9931 --workspace ./.rado/workspace
 ```
 
-Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--llama-url`, `--workspace` (default `~/.rado/workspace`, created at startup), `--static-dir` (default `public/`), `--allow-private-web` (disables the web SSRF guard; avoid except for local testing).
+Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--llama-url`, `--workspace` (default `~/.rado/workspace`, created at startup), `--static-dir` (default `public/`), `--allow-private-web` (disables the web SSRF guard; avoid except for local testing), `--with-commands` (enables user-defined shell command tools; off by default).
 
 ## Hard constraints
 
@@ -29,6 +30,7 @@ Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--llama-url`, `--worksp
 - **Keep the CSRF guard.** Every `POST`, `PUT`, `PATCH` and `DELETE` to `/api/*` must carry `X-RADo-Client: 1`, or `dispatch_write` returns 403. Client calls get it from `apiJson` in `public/api.js`.
 - **Keep static-serving rules.** Never serve `.py` files, dotfiles, or paths outside `static_dir`.
 - **Keep the CORS policy.** `send_cors_headers` allows only localhost, 127.0.0.1, and ::1 origins, and rejects `Origin: null`. Static assets use `allow_any=True`. Do not widen this without a clear reason.
+- **Keep command-tool arguments inert.** In `tools/commands.py`, model-supplied text values are substituted unquoted into an `sh -c` line, so `check_value` must keep refusing anything but letters, digits and `: . _ - /`, a leading `-`, and `..` path segments. The model must never be able to write `rado_commands.json`: it stays outside the workspace, and the feature stays behind `--with-commands`.
 - **Size limits:** uploads 50 MB (`max_upload_bytes`), web bodies 2 MB (`max_web_bytes`), web timeout 15 s, file reads capped at 100000 chars.
 
 ## Adding a tool module (server side)
@@ -44,6 +46,7 @@ Current endpoints:
 - `GET /api/files` (list, sorted by mtime), `GET /api/files/read` (line mode with `start_line`/`end_line`, or char mode with `offset`/`max_chars`), `GET /api/files/raw` (`download=1` for attachments)
 - `POST /api/files/{upload,write,patch,append,rename,delete,backup}`. `patch` errors when the match count is greater than 1 unless `replace_all=true`. `backup` writes to `backups/<stem>_<timestamp>_<label><suffix>`. `list_workspace_files` skips `.git` and `__pycache__`.
 - `GET /api/memory`, `GET /api/memory/audit`, `PUT`/`DELETE /api/memory/<key>`, `PATCH /api/memory/<key>/lock`, `POST /api/memory/{revert,freeze}` (`tools/memory.py`). Every change and every blocked model write appends a line to `memory_audit.jsonl`; HTTP callers are always actor `user`, and only the model is restricted by locks and freezes.
+- `GET /api/commands`, `PUT`/`DELETE /api/commands/<name>`, `PATCH /api/commands/<name>/enabled` (`tools/commands.py`, 403 without `--with-commands`). A command with `problems` is stored disabled and cannot be enabled; each enabled command is added to the server-side tool schemas and run through `chat_tools.run`.
 - `POST /api/web/fetch` with `{url, max_chars, raw}` (`max_chars` clamped to 200–60000, default 16000)
 - `POST /api/web/search` with `{query, max_results}` (`max_results` clamped to 1–15)
 

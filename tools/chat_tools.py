@@ -13,6 +13,7 @@ import time
 import urllib.parse
 import zlib
 
+from tools import commands as tool_commands
 from tools import files as tool_files
 from tools import gdb as tool_gdb
 from tools import memory as tool_memory
@@ -348,6 +349,31 @@ def _run_python_task(args, ctx):
             f"{task_dir}/stderr.txt; {task_dir}/result.json appears when it finishes.")
 
 
+def _format_command(res: dict) -> str:
+    parts = [f"status: timed out after {res['timeout_s']} s and was killed" if res["timed_out"] else f"exit_code: {res['exit_code']}"]
+    for stream in ("stdout", "stderr"):
+        out = res[stream]
+        if out["file"]:
+            parts.append(f"{stream}: saved to \"{out['file']}\" ({out['bytes']} bytes{', truncated' if out['truncated'] else ''})")
+        elif out["text"]:
+            parts.append(f"--- {stream}{' (truncated)' if out['truncated'] else ''} ---\n{out['text']}")
+    return "\n".join(parts)
+
+
+def _user_command(name: str, args: dict, ctx: dict) -> str:
+    """Runs a user-defined command tool (tools/commands.py)."""
+    try:
+        res = tool_commands.run(ctx["config"], name, args, stop=ctx["stop"], max_output=ctx["max_output"])
+    except (ValueError, OSError) as exc:
+        raise ToolError(str(exc)) from exc
+    if res["stopped"]:
+        raise StopRequested()
+    ctx["changed"] += res["files"]
+    # Flags that are set appear by name, so calls that differ only in a flag get different files.
+    key = [arg if value is True else value for arg, value in res["values"].items() if value]
+    return cap_tool_output(_format_command(res), spill_name(name, *key), ctx["config"], res["max_output"], ctx["changed"])
+
+
 def _trace_control(args, ctx):
     name = args.get("name")
     if name is None:
@@ -441,8 +467,11 @@ HANDLERS = {
 
 def run(name: str, args: dict, *, config: dict, stop: threading.Event, max_output: int, changed: list,
         session_id: str | None = None, tool_call_id: str | None = None) -> str:
-    """Runs a server-native tool. Workspace files it touched are appended to `changed`.
+    """Runs a server-native tool; a name outside HANDLERS is run as a user-defined command.
+    Workspace files it touched are appended to `changed`.
     `session_id` and `tool_call_id` identify the calling chat and call in the memory audit log.
-    Raises ToolError on failure and KeyError if `name` is not server-native."""
-    return str(HANDLERS[name](args, {"config": config, "stop": stop, "max_output": max_output, "changed": changed,
-                                     "session_id": session_id, "tool_call_id": tool_call_id}))
+    Raises ToolError on failure."""
+    ctx = {"config": config, "stop": stop, "max_output": max_output, "changed": changed,
+           "session_id": session_id, "tool_call_id": tool_call_id}
+    handler = HANDLERS.get(name)
+    return str(handler(args, ctx) if handler else _user_command(name, args, ctx))

@@ -43,6 +43,7 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | `--trace-tool-args` | off | Logs each tool call's raw JSON arguments exactly as llama-server streamed them, before parsing. Use it to tell whether a lost character (e.g. a trailing newline) was already missing upstream. Noisy; for debugging. |
 | `--with-tasks` | off | Enables the `/api/tasks*` endpoints (server-side Python task sandbox). When off, those paths are not served. |
 | `--with-gdb` | off | Enables read-only GDB core analysis for host files via `/api/gdb` and the `gdb_analyze` model tool. |
+| `--with-commands` | off | Enables user-defined shell command tools (see [Command tools](#command-tools)): the `/api/commands` endpoints, the Commands settings tab, and one model tool per enabled command. Definitions are read from `rado_commands.json` in the working directory, which must be outside `--workspace`. |
 
 ## API overview
 
@@ -56,6 +57,10 @@ Then open <http://127.0.0.1:8080> in a browser. For a usage guide to the UI, see
 | GET | `/api/files/read` | Read a file by line range (`start_line`, `end_line`) or character range (`offset`, `max_chars`). |
 | GET | `/api/files/raw` | Fetch a file (`download=1` forces an attachment). |
 | GET | `/api/journal` | Read-only `journalctl --user -u <unit>` output. `unit` must be in `--journal-units` (default `llama-server`, 403 otherwise). Also `lines` (1-2000, default 200; newest kept, `total_matches` reports the full count), `since`, `priority` (`emerg`…`debug`), `grep` (Python regex matched against each full output line, max 200 chars), `ignore_case`, and `mode=count` (returns `total`, `by_unit`, and a 5-line `sample`). |
+| GET | `/api/commands` | User-defined command tools: `{file, commands: [{name, description, definition, args, timeout_s, enabled, problems}]}`. `problems` lists why a command cannot be enabled. `400` if `rado_commands.json` cannot be used. This and the other `/api/commands` endpoints answer `403` without `--with-commands`. |
+| PUT | `/api/commands/<name>` | Create or replace a command. Body: `{name?, description, definition, args: [{name, description, type, mandatory, default}], timeout_s?, enabled?}`. A different `name` in the body renames it; `enabled` keeps its current value when omitted. A command with problems is saved disabled. Returns `{ok, command}`. |
+| PATCH | `/api/commands/<name>/enabled` | Enable or disable a command. Body: `{enabled}`. `400` when enabling a command that has problems. |
+| DELETE | `/api/commands/<name>` | Delete a command; `404` if it does not exist. |
 | POST | `/api/gdb` | Analyze a core dump with GDB when `--with-gdb` is enabled. Body: `{"core": "/path/to/core", "executable": "/path/to/program", "commands": ["info threads", "thread apply all bt"]}`. Requires `X-RADo-Client: 1`. |
 | POST | `/api/files/{upload,write,mkdir,rmdir,patch,sed,append,rename,delete,backup}` | Modify workspace files or directories (`mkdir` body: `{name}`; `rmdir` body: `{name, force}` removes only an empty directory unless `force=true`, which deletes its contents too). `patch` refuses multiple matches unless `replace_all=true`. `sed` applies ordered print/substitute/delete/replace/insert ops (`print` returns numbered lines) and defaults to `dry_run=true` (returns a diff without writing). Requires the `X-RADo-Client: 1` header. |
 | POST | `/api/tasks/run` | Start a Python script in the task sandbox (see Security). Body: `{name, code, timeout_s}` (`timeout_s` 1-120, default 30). `name` identifies the task: letters, digits, `.`, `_` and `-`, at most 64 characters, with anything else turned into `-`; without it the name is `task-<crc32 of the code>`. Asynchronous: returns `202` with `{id, status: "running", dir}` immediately, where `id` is the task's name. The latest run's artifacts are in `tasks/<name>/` in the workspace (`script.py`, `stdout.txt`, `stderr.txt`, `result.json`). Running a name again moves them to `tasks/<name>/previous/1/` and shifts earlier runs to `previous/2/` and up; the 4 most recent earlier runs are kept and the oldest is deleted. Other files in the task directory are left alone. `400` while a task of that name is still running. Requires `X-RADo-Client: 1`. Only with `--with-tasks`. |
@@ -97,7 +102,7 @@ Properties come from `--llama-url`, not a custom chat endpoint in settings.
 The agent loop runs in the server (`tools/chats.py`), not in the browser. The server owns the chats, stored under `--chats-dir`, and keeps working when the page is reloaded or closed. A page attaches to the `/api/chats/events` stream and renders from it; after a reload it loads a snapshot, shows the text streamed so far and carries on.
 
 - **Screen wake lock:** while any chat is running, a visible browser page requests a screen wake lock and releases it after the last run finishes. Browsers may release it when the page is hidden; the page requests it again when visible. This requires browser support and a secure context (such as localhost), and cannot prevent sleep after the page is hidden or closed.
-- **Server-side tools:** the file, web, journal, task and memory tools and the chat-delegation tools (`create_chat`, `send_to_chat`, `list_chats`, `read_chat`) run on the server. Their schemas are defined on the server in `tools/chat_tool_schemas.json` (the task sandbox only with `--with-tasks`). The page sends only the schemas of its browser-only tools with each `send`, and the server adds its own; a page cannot replace a server-side schema.
+- **Server-side tools:** the file, web, journal, task and memory tools and the chat-delegation tools (`create_chat`, `send_to_chat`, `list_chats`, `read_chat`) run on the server. Their schemas are defined on the server in `tools/chat_tool_schemas.json` (the task sandbox only with `--with-tasks`). With `--with-commands`, each enabled [command tool](#command-tools) is added as a server-side tool as well. The page sends only the schemas of its browser-only tools with each `send`, and the server adds its own; a page cannot replace a server-side schema.
 - **Journal from the sandboxes:** both sandboxes can read the journal without the lines passing through chat context, with the same units (`--journal-units`) and filters as `sysjournal_read`. In `execute_js`, `await journal.read({ unit, lines, since, priority, grep })` returns an array of lines; the page fetches them from `/api/journal`, so the sandbox itself still has no network access. In `run_python_task`, `rado.journal.read(...)` takes the same options as keyword arguments. Both keep the newest `lines` (default 200, max 2000), and a unit that is not allowed is an error.
 - **Browser-only tools:** `execute_js`, the Stage window tools and `get_llama_props` need a live page. The server forwards each call to the attached page. With no page attached the call fails at once with a "needs the browser UI" result. If the page disconnects while the call runs, it is reported as "interrupted, may or may not have completed". Either way the loop continues, and the model is told rather than the call being repeated.
 - **Stopping:** the loop ends when the model stops calling tools, when you press Stop, or when the turn limit or the repeated-call guard trips. A reload does not stop it. A stop also cuts the model stream and records a result for any tool call that did not finish, so the history stays valid.
@@ -144,6 +149,7 @@ Memory that older versions kept in the browser's localStorage is uploaded on fir
 - **CORS:** only localhost, `127.0.0.1`, and `::1` origins are allowed. `Origin: null` is rejected.
 - **Task sandbox (guardrail, not a hard boundary):** disabled unless the server is started with `--with-tasks`. `/api/tasks/run` runs each script in a background thread that starts a separate `python -B -E -s` child process with a minimal environment, a 30-120 s wall-clock timeout, CPU, memory (512 MB), file-size, and open-file rlimits, and a 64 KB output cap per stream. An audit hook inside the child restricts file reads and directory listings to the workspace and Python installation, restricts writes to the workspace, and blocks sockets, `ctypes`, and subprocesses. The `rado` helper module gives scripts jailed file read, write, append, patch, and delete, plus read-only `journalctl` for units in `--journal-units` through `rado.journal.read(unit=None, lines=200, since="", priority="", grep="")`, which returns a list of lines. This does not isolate hostile code or prevent all filesystem metadata access. Scripts run as the server user and can still exploit CPython-level escapes. Use a container or namespace sandbox for untrusted code.
 - **GDB core analysis:** off by default. `--with-gdb` permits the model and API clients to inspect core dumps and executables anywhere the server user can read, outside the workspace jail. Core dumps may contain secrets; outputs can be saved in the workspace or chat history. GDB runs with initialization files, auto-loaded scripts and debuginfod disabled, and only fixed read-only commands are accepted. This is not an OS sandbox: only analyze trusted files, and isolate the server if stronger protection is needed. It does not execute programs or builds.
+- **Command tools:** off by default. `--with-commands` lets anyone who can reach the API define shell commands that run as the server user, so defining a command is arbitrary code execution on the host. Commands start in the workspace directory but are not confined to it, and inherit the server's environment except `RADO_API_KEY`. The model cannot write definitions; it supplies only argument values, which are refused unless they consist of letters, digits and `: . _ - /`, do not start with `-` and contain no `..` path segment, so a value cannot add shell syntax, an option or a parent-directory step. A value can still be an absolute path, and what a command does with its arguments is up to its definition: write `./#${file}` to keep a path relative, and do not define commands that can write outside the workspace (one that can overwrite `rado_commands.json` lets the model define commands). The server refuses to start with `--with-commands` when `rado_commands.json` would be inside the workspace.
 
 Files hard-linked into the workspace share their contents with their other paths, even when those paths are outside the workspace. The model can also see saved memory and the contents of journals allowed by `--journal-units`; those are separate from the workspace jail.
 
@@ -154,6 +160,54 @@ count), `thread apply all bt` or `thread apply all backtrace` (same options),
 `thread NUMBER`, and `frame NUMBER`. Expressions and all other commands are rejected.
 Calls time out after 30 seconds and fail if GDB emits more than 1 MiB. Matching
 executables and debug symbols are needed for useful symbolized results.
+
+## Command tools
+
+With `--with-commands`, you can wrap shell command lines as tools for the model. Define them in the **Commands** tab of Storage & Settings, or edit `rado_commands.json` in the directory RADo is started from. The file is read again for every message and every call, so edits need no restart: a new command is offered from the next message, and a disabled one is refused at once. Each enabled command is offered to the model as a tool named after it, in browser chats and in scheduled runs with `use_tools`.
+
+```json
+{"commands": [{
+  "name": "grep_logs",
+  "description": "Search the workspace for a fixed string.",
+  "definition": "grep -rn #?{ignore_case:-i} -F -e #${pattern} ./#${path} | head -n 200",
+  "args": [
+    {"name": "pattern", "description": "Text to find.", "type": "text", "mandatory": true},
+    {"name": "path", "description": "File or directory.", "type": "text", "default": "."},
+    {"name": "ignore_case", "description": "Ignore case.", "type": "flag", "default": false}
+  ],
+  "timeout_s": 30,
+  "enabled": true
+}]}
+```
+
+- `name`: up to 48 letters, digits and `_`, not starting with a digit. It cannot be the name of a built-in server tool. The settings tab also refuses the names of browser-only tools; in a hand-edited file, a command with such a name replaces the browser tool.
+- `description`: what the model is told the tool does. Required.
+- `definition`: the command line, run with `sh -c` in the workspace directory. Pipes, redirections and anything else the shell accepts are allowed.
+- `args`: each has a `name` (up to 32 letters, digits and `_`), a `description`, a `type` (`text` or `flag`), `mandatory` (default `false`) and a `default` (a string for `text`, `true` or `false` for `flag`). The names `stdout`, `stderr` and `max_output` are reserved.
+- `timeout_s`: 1-600, default 30. On timeout, or when the chat is stopped, the whole process group is killed.
+- `enabled`: a command can be enabled only when it has no problems: a description and a definition, a definition that parses, and every argument it uses declared once. Saving a command with problems stores it disabled and reports them.
+
+Expansion in a definition:
+
+| Syntax | Result |
+| --- | --- |
+| `#${arg}` | The value of a text argument: `foo #${arg}` gives `foo argument`. |
+| `#?{arg:text}` | `text` if the flag is true: `bar #?{flag:-d #${arg}}` gives `bar -d argument`. For a text argument, if it has a value. |
+| `#!{arg:text}` | `text` if the flag is false: `bla #!{flag:blah}` gives `bla blah`. For a text argument, if it has no value. |
+| `##${`, `##?{`, `##!{` | A literal `#${`, `#?{`, `#!{`. |
+
+The `text` of a block can contain further expansions and blocks; other braces in it must be balanced. An optional text argument without a default expands to nothing.
+
+Values from the model are substituted as they are, without quoting, which is safe because of what they may contain: a text value must consist of letters, digits and `: . _ - /`, must not start with `-`, must not contain a `..` path segment, and is at most 1024 characters. A flag must be `true` or `false`. A call with any other value, an unknown argument or a missing mandatory one is refused before anything runs. Your own defaults are not restricted.
+
+> **Note:** when an argument is used as a file or directory name, precede it with `./` in the definition: write `cat ./#${file}`, not `cat #${file}`. A value may start with `/`, so without the prefix the model can name any path on the host, such as `/etc/passwd`. With it, that value becomes `.//etc/passwd`, which is inside the workspace, and because `..` segments are refused the path cannot climb back out. Symbolic links inside the workspace are still followed.
+
+Every command also accepts three common arguments from the model:
+
+- `stdout`, `stderr`: a workspace file name (jailed like other workspace paths). That stream is written to the file instead of being returned; naming the same file for both merges them. A file is cut at the upload limit (50 MB).
+- `max_output`: the inline limit in characters for this call. It defaults to the chat's max tool output setting; larger output is saved to `outputs/` like other tool output. At most 1 MiB of each stream is captured.
+
+The result reports `exit_code` (or a timeout), then stdout and stderr. Each run is logged with its expanded command line.
 
 ## Scheduler
 
@@ -172,7 +226,7 @@ Schedules live in `<workspace>/schedules.json`:
 - `prompt`: the first user message of the run's chat.
 - `output`: workspace-relative path. Defaults to `scheduler/out/<name>.md`. Jailed like other workspace paths.
 - `enabled`: default `true`.
-- `use_tools`: default `false`. Gives the run the server-side tools: workspace files, web search and fetch, the journal, chat delegation, `trace_control` (list or switch debug tracepoints), and `run_python_task` when the server runs with `--with-tasks`. Browser-only tools are never offered. A tool-enabled schedule can change workspace files, including `schedules.json`.
+- `use_tools`: default `false`. Gives the run the server-side tools: workspace files, web search and fetch, the journal, chat delegation, `trace_control` (list or switch debug tracepoints), `run_python_task` when the server runs with `--with-tasks`, and the enabled command tools when it runs with `--with-commands`. Browser-only tools are never offered. A tool-enabled schedule can change workspace files, including `schedules.json`.
 - `max_turns`: 1-50, default 6. The last turn is sent without tools, so the run ends in text.
 - `keep_chats`: 0-1000, default 10. After each run, the oldest chats of this schedule beyond this number are deleted. `0` keeps them all.
 
@@ -244,6 +298,7 @@ tools/chats.py     server-side chats: agent loop, event stream, /api/chats/*
 tools/chat_store.py  chat persistence (one JSON file per chat)
 tools/chat_tools.py  server-side execution of the file, web, journal and task tools
 tools/chat_tool_schemas.json  schemas of the tools the server runs itself
+tools/commands.py    user-defined shell command tools (/api/commands*, --with-commands)
 tools/chat_text.py   think-tag parser, repeated-call guard, stale tool-output stubs
 public/            browser UI (index.html, main.js wiring, api/storage/state client modules, UI modules, styles.css)
 public/tools/      browser-only LLM tool modules

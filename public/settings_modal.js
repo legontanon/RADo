@@ -1,5 +1,6 @@
-// Settings modal (endpoint, model, limits, LLM memory, workspace file list) and file uploads.
+// Settings modal (endpoint, model, limits, LLM memory, shell command tools, workspace file list) and file uploads.
 import { initMemoryPanel, refreshMemoryPanel } from "./memory_panel.js";
+import { initCommandsPanel, refreshCommandsPanel } from "./commands_panel.js";
 import { formatBytes, isHtmlFileName } from "./util.js";
 import { getApiBase, apiUrl } from "./api.js";
 import { defaultEndpoint, getSettings, saveSettings, SAMPLER_FIELDS } from "./settings.js";
@@ -28,7 +29,8 @@ const fileInput = document.getElementById("file-input");
 const settingsTabPanels = [
     ["settings-tab-general", "settings-panel-general"],
     ["settings-tab-files", "settings-panel-files"],
-    ["settings-tab-memory", "settings-panel-memory"]
+    ["settings-tab-memory", "settings-panel-memory"],
+    ["settings-tab-commands", "settings-panel-commands"]
 ].map(([tabId, panelId]) => ({
     tab: document.getElementById(tabId),
     panel: document.getElementById(panelId)
@@ -139,6 +141,7 @@ export async function openSettingsModal() {
     settingsMsg.textContent = "";
     settingsModal.classList.remove("hidden");
     refreshMemoryPanel();
+    refreshCommandsPanel();
     await syncAllFileViews();
     renderSettingsModalFiles();
     renderExplorerTree();
@@ -253,6 +256,7 @@ export function initSettingsModal() {
     document.getElementById("btn-save-settings").addEventListener("click", saveSettingsFromModal);
 
     initMemoryPanel();
+    initCommandsPanel();
 
     fileInput.addEventListener("change", (e) => {
         handleFileUploads(e.target.files);

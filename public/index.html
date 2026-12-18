@@ -119,6 +119,8 @@
                         aria-selected="false" aria-controls="settings-panel-files" tabindex="-1">Workspace Files</button>
                 <button id="settings-tab-memory" class="settings-tab" type="button" role="tab"
                         aria-selected="false" aria-controls="settings-panel-memory" tabindex="-1">Memory</button>
+                <button id="settings-tab-commands" class="settings-tab" type="button" role="tab"
+                        aria-selected="false" aria-controls="settings-panel-commands" tabindex="-1">Commands</button>
             </div>
             <section id="settings-panel-general" class="settings-panel" role="tabpanel"
                      aria-labelledby="settings-tab-general" tabindex="0">
@@ -225,6 +227,30 @@
                     </div>
                     <div id="memory-audit" class="memory-list"></div>
                 </details>
+            </section>
+
+            <section id="settings-panel-commands" class="settings-panel" role="tabpanel"
+                     aria-labelledby="settings-tab-commands" tabindex="0" hidden>
+                <div class="memory-row-head" style="margin-bottom:6px;">
+                    <div>
+                        <span style="font-weight:600;">Shell Command Tools</span>
+                        <span id="commands-total" class="memory-meta"></span>
+                    </div>
+                    <div class="memory-actions">
+                        <button id="btn-command-add" class="tiny primary">+ Command</button>
+                        <button id="btn-commands-refresh" class="tiny">Refresh</button>
+                    </div>
+                </div>
+                <details class="command-help">
+                    <summary>How commands work</summary>
+                    <p>Each enabled command is offered to the model as a tool named after it. It runs on the server host with <code>sh -c</code>, starting in the workspace directory, and is not confined to the workspace.</p>
+                    <p><code>#${arg}</code> inserts a text argument. <code>#?{arg:text}</code> inserts <code>text</code> when the flag is true, or when the text argument has a value. <code>#!{arg:text}</code> inserts it when the flag is false, or when the text argument is empty. Write <code>##${</code> for a literal <code>#${</code>.</p>
+                    <p>Example: <code>grep -rn #?{ignore_case:-i} -e #${pattern} ./#${path}</code></p>
+                    <p>A text value from the model may contain only letters, digits and <code>: . _ - /</code>. It cannot start with <code>-</code> or contain a <code>..</code> path segment, but it can be an absolute path: prefix an expansion with <code>./</code> to keep it relative. Your own defaults are not restricted.</p>
+                    <p>Every command also accepts <code>stdout</code> and <code>stderr</code> (a workspace file that receives the stream) and <code>max_output</code> (inline limit in chars).</p>
+                </details>
+                <div id="commands-list" class="memory-list command-list"></div>
+                <div id="commands-msg" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
             </section>
         </div>
     </div>

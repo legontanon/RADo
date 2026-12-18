@@ -5,6 +5,10 @@ __pycache__/
 # Runtime user workspace (default for --workspace is ~/.rado/workspace; README example uses ./.rado/workspace)
 .rado/
 
+# User-defined command tools (--with-commands), read from the working directory
+rado_commands.json
+rado_commands.json.tmp
+
 # Editors and OS files
 .vscode/
 .idea/

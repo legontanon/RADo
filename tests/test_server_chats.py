@@ -154,6 +154,11 @@ class EventStream:
 
 
 class ServerCase(unittest.TestCase):
+    SERVER_ARGS: list[str] = []  # extra rado.py flags for a subclass
+
+    def server_cwd(self) -> Path:
+        return ROOT
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.llama = FakeLlama()
@@ -176,10 +181,10 @@ class ServerCase(unittest.TestCase):
             env["RADO_API_KEY"] = api_key
         args = [sys.executable, str(ROOT / "rado.py"), "--port", str(self.port),
                 "--llama-url", f"http://127.0.0.1:{self.llama.port}",
-                "--workspace", str(Path(self.tmp.name) / "ws")]
+                "--workspace", str(Path(self.tmp.name) / "ws"), *self.SERVER_ARGS]
         self.proc = subprocess.Popen(
             args,
-            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cwd=self.server_cwd(), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(lambda: self._up(), what="server start")
 
     def stop_server(self):

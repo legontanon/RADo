@@ -36,6 +36,7 @@ from tools import chats as tool_chats
 from tools import memory as tool_memory
 from tools import trace as tool_trace
 from tools import gdb as tool_gdb
+from tools import commands as tool_commands
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -51,6 +52,7 @@ CONFIG = {
     "journal_units": ["llama-server"],
     "with_tasks": False,
     "with_gdb": False,
+    "with_commands": False,
     "max_tool_output": 16_000,  # default chars of tool output returned inline; larger output goes to outputs/
 }
 
@@ -60,6 +62,7 @@ TOOL_MODULES = [
     tool_web,
     tool_sysjournal,
     tool_gdb,
+    tool_commands,
     tool_tasks,
     tool_scheduler,
     tool_trace,
@@ -135,7 +138,7 @@ class MiddlemanHandler(BaseHTTPRequestHandler):
         if path.startswith("/v1/"):
             return self.proxy_llama()
         if path == "/api/info":
-            return self.send_json(200, {"ok": True, "yolo": False, "features": {"tasks": bool(CONFIG.get("with_tasks"))}, "max_tool_output": CONFIG["max_tool_output"]})
+            return self.send_json(200, {"ok": True, "yolo": False, "features": {"tasks": bool(CONFIG.get("with_tasks")), "commands": bool(CONFIG.get("with_commands"))}, "max_tool_output": CONFIG["max_tool_output"]})
 
         try:
             for mod in TOOL_MODULES:
@@ -364,6 +367,7 @@ def main():
     parser.add_argument("--journal-units", default="llama-server", help="Comma-separated systemd user units readable via /api/journal (default: llama-server)")
     parser.add_argument("--with-tasks", action="store_true", help="Enable /api/tasks (server-side Python task sandbox). Off by default.")
     parser.add_argument("--with-gdb", action="store_true", help="Enable read-only GDB core analysis of files on the server host. Off by default.")
+    parser.add_argument("--with-commands", action="store_true", help=f"Enable user-defined shell command tools: commands defined in the settings tab or in {tool_commands.FILE_NAME} in the working directory run on the server host with sh. Off by default.")
     parser.add_argument("--max-tool-output", type=int, default=16_000, help="Default max chars of execute_js/run_python_task output returned to the LLM; larger output is saved to outputs/ and only its filename and counts are returned. Adjustable in the UI. 0 = always save to a file (default: 16000)")
     parser.add_argument("--chats-dir", default=None, help="Directory for server-side chat sessions, one JSON file each (default: a 'chats' directory next to --workspace, outside the file jail)")
     parser.add_argument("--memory-dir", default=None, help="Directory for LLM memory: memory.json and memory_audit.jsonl (default: the directory containing --workspace, i.e. ~/.rado, outside the file jail)")
@@ -383,6 +387,12 @@ def main():
     CONFIG["max_tool_output"] = max(0, args.max_tool_output)
     CONFIG["with_tasks"] = args.with_tasks
     CONFIG["with_gdb"] = args.with_gdb
+    CONFIG["with_commands"] = args.with_commands
+    CONFIG["commands_file"] = Path.cwd() / tool_commands.FILE_NAME
+    if args.with_commands and CONFIG["commands_file"].resolve().is_relative_to(ws):
+        # The model's file tools could otherwise define commands for itself.
+        parser.error(f"--with-commands: {CONFIG['commands_file']} would be inside the workspace, which the model can write to. "
+                     "Start RADo from a directory outside the workspace.")
     tool_trace.init(CONFIG, [n for n, on in (("tools", args.trace_tools), ("tool-args", args.trace_tool_args)) if on])
     CONFIG["chats_dir"] = Path(args.chats_dir).resolve() if args.chats_dir else ws.parent / "chats"
     CONFIG["memory_dir"] = Path(args.memory_dir).resolve() if args.memory_dir else ws.parent
@@ -401,6 +411,7 @@ def main():
         "  Chat cap   : llama-server's n_ctx per slot, read from /props",
         f"  Tasks      : {'enabled' if CONFIG['with_tasks'] else 'disabled (--with-tasks to enable)'}",
         f"  GDB        : {'enabled' if CONFIG['with_gdb'] else 'disabled (--with-gdb to enable)'}",
+        f"  Commands   : {tool_commands.describe(CONFIG)}",
         f"  Chats      : {tool_chats.describe()}",
         f"  Memory     : {CONFIG['memory_dir'] / tool_memory.STATE_FILE}",
         f"  Scheduler  : {tool_scheduler.describe()}",
